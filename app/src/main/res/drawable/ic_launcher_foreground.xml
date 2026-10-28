@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon: 108dp, markaziy 66dp xavfsiz zona. Ramz: soat + pul belgisi (oddiy geometrik). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="30" android:translateY="30">
+        <path android:fillColor="#FFFFFF"
+            android:pathData="M23.99,4C12.94,4 4,12.96 4,24s8.94,20 19.99,20C35.04,44 44,35.04 44,24S35.04,4 23.99,4zM24,40c-8.84,0 -16,-7.16 -16,-16s7.16,-16 16,-16 16,7.16 16,16 -7.16,16 -16,16zM25,14h-3v12l10.5,6.3 1.5,-2.46 -9,-5.34z" />
+    </group>
+</vector>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="expense"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_money"
+        android:shortcutShortLabel="@string/shortcut_expense">
+        <intent
+            android:action="uz.lifeos.app.quick.EXPENSE"
+            android:targetPackage="uz.lifeos.app"
+            android:targetClass="uz.lifeos.app.QuickEntryActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="work"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_timer"
+        android:shortcutShortLabel="@string/shortcut_work">
+        <intent
+            android:action="uz.lifeos.app.quick.TOGGLE_WORK"
+            android:targetPackage="uz.lifeos.app"
+            android:targetClass="uz.lifeos.app.QuickEntryActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="task"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_task"
+        android:shortcutShortLabel="@string/shortcut_task">
+        <intent
+            android:action="uz.lifeos.app.quick.TASK"
+            android:targetPackage="uz.lifeos.app"
+            android:targetClass="uz.lifeos.app.QuickEntryActivity" />
+    </shortcut>
+</shortcuts>

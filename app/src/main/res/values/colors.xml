@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_primary">#0F6B6E</color>
+    <color name="launcher_bg">#0F6B6E</color>
+    <color name="launcher_fg">#FFFFFF</color>
+    <color name="widget_surface">#EAEDF1</color>
+    <color name="widget_on_surface">#14181F</color>
+    <color name="widget_primary">#0F6B6E</color>
+    <color name="widget_primary_container">#CDEFF0</color>
+    <color name="widget_on_primary_container">#00353A</color>
+    <color name="window_bg">#F6F7F9</color>
+</resources>
