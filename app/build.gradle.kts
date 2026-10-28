@@ -13,7 +13,10 @@ val ciVersionName = (project.findProperty("versionName") as String?) ?: "1.0.$ci
 val gitSha = (project.findProperty("gitSha") as String?) ?: "local"
 
 // ---- Doimiy imzo kaliti (docs/PHONE_BUILD_GUIDE_UZ.md, 22.3-bo'lim) ----
-val keystorePath: String = System.getenv("LIFEOS_KEYSTORE_PATH") ?: rootProject.file("signing/personal.jks").path
+/** Bo'sh muhit o'zgaruvchisi (GitHub secret yo'q bo'lsa "") — yo'q deb hisoblanadi. */
+fun env(name: String): String? = System.getenv(name)?.takeIf { it.isNotBlank() }
+
+val keystorePath: String = env("LIFEOS_KEYSTORE_PATH") ?: rootProject.file("signing/personal.jks").path
 val signingProps = Properties().apply {
     val f = rootProject.file("signing/personal.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -40,9 +43,9 @@ android {
         if (hasPersonalKey) {
             create("lifeos") {
                 storeFile = file(keystorePath)
-                storePassword = System.getenv("LIFEOS_KEYSTORE_PASSWORD") ?: signingProps.getProperty("storePassword")
-                keyAlias = System.getenv("LIFEOS_KEY_ALIAS") ?: signingProps.getProperty("keyAlias")
-                keyPassword = System.getenv("LIFEOS_KEY_PASSWORD") ?: signingProps.getProperty("keyPassword")
+                storePassword = env("LIFEOS_KEYSTORE_PASSWORD") ?: signingProps.getProperty("storePassword")
+                keyAlias = env("LIFEOS_KEY_ALIAS") ?: signingProps.getProperty("keyAlias")
+                keyPassword = env("LIFEOS_KEY_PASSWORD") ?: signingProps.getProperty("keyPassword")
             }
         }
     }
