@@ -135,6 +135,9 @@ fun CaptureSheet(onDismiss: () -> Unit) {
     ResolveStopHost(stopHandler)
 }
 
+private fun toMinorOrNull(amount: java.math.BigDecimal, currency: String): Long? =
+    try { Money.toMinor(amount, currency) } catch (e: ArithmeticException) { null }
+
 private fun canSave(d: CaptureDraft, account: Account?): Boolean = when (d.kind) {
     DraftKind.EXPENSE, DraftKind.INCOME -> d.amount != null && account != null
     DraftKind.DEBT_LENT, DraftKind.DEBT_BORROWED, DraftKind.DEBT_REPAID_TO_ME, DraftKind.DEBT_I_REPAID -> d.amount != null && d.personName != null
@@ -187,9 +190,13 @@ private fun DraftChips(
         val needsAmount = d.kind in setOf(DraftKind.EXPENSE, DraftKind.INCOME, DraftKind.DEBT_LENT, DraftKind.DEBT_BORROWED, DraftKind.DEBT_REPAID_TO_ME, DraftKind.DEBT_I_REPAID)
         if (needsAmount) {
             val cur = d.currency ?: account?.currency ?: "UZS"
-            val label = d.amount?.let { amt ->
-                try { formatMoney(Money.toMinor(amt, cur), cur) } catch (e: ArithmeticException) { "?" }
-            } ?: stringResource(R.string.amount_missing)
+            // try/catch composable chaqiruv atrofida bo'lmasligi kerak — minor'ni oldindan hisoblaymiz
+            val minor = d.amount?.let { amt -> toMinorOrNull(amt, cur) }
+            val label = when {
+                d.amount == null -> stringResource(R.string.amount_missing)
+                minor == null -> "?"
+                else -> formatMoney(minor, cur)
+            }
             AssistChip(onClick = {}, label = { Text(label) },
                 colors = if (d.amount == null || DraftWarning.AMBIGUOUS_AMOUNT in d.warnings) AssistChipDefaults.assistChipColors(labelColor = warn) else AssistChipDefaults.assistChipColors())
         }
