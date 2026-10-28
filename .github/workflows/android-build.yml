@@ -80,6 +80,9 @@ jobs:
 
       - name: Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # yangi cmdline-tools'da eski 'tools' paketi yo'q - shuning uchun faqat platform-tools
+          packages: 'platform-tools'
 
       - name: Gradle (kesh bilan)
         uses: gradle/actions/setup-gradle@v4
@@ -187,17 +190,19 @@ jobs:
         run: |
           {
             echo "## LIFE OS build"
-            echo "- Commit: ${{ steps.ver.outputs.sha }} 路 versionCode: ${{ steps.ver.outputs.code }}"
+            echo "- Commit: ${{ steps.ver.outputs.sha }} | versionCode: ${{ steps.ver.outputs.code }}"
             echo "- Tekshiruvlar: ${{ steps.checks.outcome }}"
             for f in app/build/outputs/apk/*/*.apk; do
-              [ -f "$f" ] && echo "- \`$(basename "$f")\` 鈥� $(du -h "$f" | cut -f1) 鈥� sha256 \`$(sha256sum "$f" | cut -c1-16)鈥`"
+              if [ -f "$f" ]; then
+                echo "- $(basename "$f") - $(du -h "$f" | cut -f1) - sha256 $(sha256sum "$f" | cut -c1-16)"
+              fi
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build xatosi bo'lsa 鈥� oxirgi qatorlar
+      - name: Build xatosi bo'lsa - oxirgi qatorlar
         if: failure()
         run: |
-          { echo '### Build xatosi (oxirgi 120 qator)'; echo '```'; tail -n 120 build.log 2>/dev/null || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '### Build xatosi (oxirgi 120 qator)'; echo; tail -n 120 build.log 2>/dev/null | sed 's/^/    /' || true; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: GitHub Release (tag bo'lsa)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -208,7 +213,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" "$APK" --title "LIFE OS $GITHUB_REF_NAME" --generate-notes || \
           gh release upload "$GITHUB_REF_NAME" "$APK" --clobber
 
-      - name: Tekshiruvlar muvaffaqiyatsiz bo'lsa 鈥� run'ni qizil qilish
+      - name: Tekshiruvlar muvaffaqiyatsiz bo'lsa - run'ni qizil qilish
         if: steps.checks.outcome == 'failure'
         run: |
           echo "::error::Unit test yoki lint muvaffaqiyatsiz (APK baribir yuklandi). Hisobotlar artifact'da."
