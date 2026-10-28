@@ -1,0 +1,215 @@
+name: Android Build
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+    paths-ignore: ['**/*.md', 'docs/**']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "Qurish turi"
+        type: choice
+        options: [debug, release, both]
+        default: debug
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write   # ZIP ochib commit qilish, birinchi marta imzo kalitini saqlash, Release yaratish uchun
+  actions: read
+
+env:
+  # DIQQAT: gradle/wrapper/gradle-wrapper.properties dagi distributionUrl versiyasi bilan BIR XIL bo'lsin
+  GRADLE_VERSION: "8.11.1"
+  GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvm.options=-Xmx2g"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Loyiha ZIP'ini ochish (agar yuklangan bo'lsa)
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          ZIPS=$(ls -1 ./*.zip 2>/dev/null || true)
+          if [ -n "$ZIPS" ]; then
+            COUNT=$(echo "$ZIPS" | grep -c . || true)
+            if [ "$COUNT" -ne 1 ]; then
+              echo "::error::Repozitoriy ildizida aynan bitta .zip bo'lishi kerak (topildi: $COUNT)."; exit 1
+            fi
+            ZIP="$ZIPS"
+            rm -rf /tmp/unz && mkdir /tmp/unz
+            unzip -q "$ZIP" -d /tmp/unz
+            ROOT=/tmp/unz
+            # zip ichida bitta yuqori papka bo'lsa, uni olib tashlash
+            if [ ! -f "$ROOT/settings.gradle.kts" ] && [ ! -f "$ROOT/settings.gradle" ]; then
+              SUB=$(find /tmp/unz -maxdepth 2 \( -name settings.gradle.kts -o -name settings.gradle \) -print -quit)
+              [ -n "$SUB" ] && ROOT=$(dirname "$SUB")
+            fi
+            if [ ! -f "$ROOT/settings.gradle.kts" ] && [ ! -f "$ROOT/settings.gradle" ]; then
+              echo "::error::ZIP ichida Gradle loyiha topilmadi."; exit 1
+            fi
+            rm -rf "$ROOT/.git" "$ROOT/.github"
+            cp -a "$ROOT"/. .          # mavjud fayllar ustiga yoziladi (yangilash rejimi)
+            git rm -q --cached "$ZIP" || true
+            rm -f "$ZIP"
+            git config user.name  "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "chore: loyiha fayllari ZIP'dan ochildi/yangilandi"
+            git push
+          elif [ ! -f settings.gradle.kts ] && [ ! -f settings.gradle ]; then
+            echo "::error::Na Gradle loyiha, na .zip topildi. LifeOS-project.zip ni repozitoriy ildiziga yuklang."; exit 1
+          fi
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Gradle (kesh bilan)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
+
+      - name: Gradle wrapper mavjudligini ta'minlash
+        run: |
+          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            echo "::warning::gradle-wrapper.jar topilmadi, generatsiya qilinmoqda"
+            gradle wrapper --gradle-version "$GRADLE_VERSION" --no-daemon
+          fi
+          chmod +x ./gradlew
+
+      - name: Imzo kalitini tayyorlash
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -n "${RELEASE_KEYSTORE_B64:-}" ]; then
+            echo "$RELEASE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "LIFEOS_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            # Shaxsiy (maxfiy bo'lmagan) doimiy kalit: har bir build bir xil imzo bilan chiqsin,
+            # shunda yangilash ma'lumotni o'chirmaydi. Repo PRIVATE bo'lishi tavsiya etiladi.
+            if [ ! -f signing/personal.jks ]; then
+              mkdir -p signing
+              keytool -genkeypair -keystore signing/personal.jks -storetype PKCS12 \
+                -alias lifeos -keyalg RSA -keysize 4096 -validity 36500 \
+                -storepass lifeos-personal -keypass lifeos-personal \
+                -dname "CN=LifeOS Personal, O=Personal, C=UZ"
+              printf 'storePassword=lifeos-personal\nkeyAlias=lifeos\nkeyPassword=lifeos-personal\n' > signing/personal.properties
+              if [ "${{ github.event_name }}" != "pull_request" ]; then
+                git config user.name  "github-actions[bot]"
+                git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                git add signing
+                git commit -m "chore: shaxsiy imzo kaliti (bir martalik)"
+                git push || echo "::warning::kalitni push qilib bo'lmadi"
+              fi
+            fi
+            echo "LIFEOS_KEYSTORE_PATH=$PWD/signing/personal.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Versiya ma'lumoti
+        id: ver
+        run: |
+          echo "code=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "name=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"; else echo "name=" >> "$GITHUB_OUTPUT"; fi
+
+      - name: APK qurish
+        env:
+          LIFEOS_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          LIFEOS_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          LIFEOS_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          VARIANT: ${{ github.event.inputs.variant || (startsWith(github.ref, 'refs/tags/v') && 'release' || 'debug') }}
+        run: |
+          set -o pipefail
+          case "$VARIANT" in
+            debug)   TASKS=":app:assembleDebug" ;;
+            release) TASKS=":app:assembleRelease" ;;
+            both)    TASKS=":app:assembleDebug :app:assembleRelease" ;;
+          esac
+          ./gradlew $TASKS --stacktrace --no-daemon \
+            -PversionCode=${{ steps.ver.outputs.code }} \
+            -PgitSha=${{ steps.ver.outputs.sha }} \
+            ${{ steps.ver.outputs.name && format('-PversionName={0}', steps.ver.outputs.name) || '' }} \
+            2>&1 | tee build.log
+
+      - name: Tekshiruvlar (unit test + lint)
+        id: checks
+        continue-on-error: true
+        env:
+          LIFEOS_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          set -o pipefail
+          ./gradlew :core:engine:test :app:testDebugUnitTest :app:lintDebug --stacktrace --no-daemon \
+            -PversionCode=${{ steps.ver.outputs.code }} 2>&1 | tee checks.log
+
+      - name: APK'larni yuklash
+        uses: actions/upload-artifact@v4
+        with:
+          name: LifeOS-${{ steps.ver.outputs.sha }}-build${{ github.run_number }}
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Hisobotlarni yuklash (xato bo'lsa ham)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-${{ github.run_number }}
+          path: |
+            build.log
+            checks.log
+            **/build/reports/**
+            **/build/test-results/**
+            app/schemas/**
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Qisqa xulosa
+        if: always()
+        run: |
+          {
+            echo "## LIFE OS build"
+            echo "- Commit: ${{ steps.ver.outputs.sha }} 路 versionCode: ${{ steps.ver.outputs.code }}"
+            echo "- Tekshiruvlar: ${{ steps.checks.outcome }}"
+            for f in app/build/outputs/apk/*/*.apk; do
+              [ -f "$f" ] && echo "- \`$(basename "$f")\` 鈥� $(du -h "$f" | cut -f1) 鈥� sha256 \`$(sha256sum "$f" | cut -c1-16)鈥`"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build xatosi bo'lsa 鈥� oxirgi qatorlar
+        if: failure()
+        run: |
+          { echo '### Build xatosi (oxirgi 120 qator)'; echo '```'; tail -n 120 build.log 2>/dev/null || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: GitHub Release (tag bo'lsa)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -n1)
+          gh release create "$GITHUB_REF_NAME" "$APK" --title "LIFE OS $GITHUB_REF_NAME" --generate-notes || \
+          gh release upload "$GITHUB_REF_NAME" "$APK" --clobber
+
+      - name: Tekshiruvlar muvaffaqiyatsiz bo'lsa 鈥� run'ni qizil qilish
+        if: steps.checks.outcome == 'failure'
+        run: |
+          echo "::error::Unit test yoki lint muvaffaqiyatsiz (APK baribir yuklandi). Hisobotlar artifact'da."
+          exit 1
