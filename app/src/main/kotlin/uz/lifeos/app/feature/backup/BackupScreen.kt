@@ -139,7 +139,7 @@ fun BackupScreen(onBack: () -> Unit) {
                 val rows = c.db.ledger().exportRows()
                 withContext(Dispatchers.IO) {
                     ctx.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { w ->
-                        w.write("﻿")
+                        w.write("\uFEFF")
                         w.write("date;type;status;account;amount;currency;category;note\n")
                         rows.forEach { r ->
                             w.write(listOf(r.localDate, r.type, r.status, r.account, MoneyFormat.plain(r.amountMinor, r.currency), r.currency, r.category ?: "", r.note)
