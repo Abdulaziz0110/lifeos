@@ -7,4 +7,6 @@ local.properties
 .DS_Store
 captures/
 .kotlin/
-# signing/ ATAYLAB e'tiborsiz QOLDIRILMAGAN: workflow doimiy shaxsiy kalitni shu yerga commit qiladi (docs/PHONE_BUILD_GUIDE_UZ.md)
+# signing/ da kalit faqat shifrlangan holda turadi (docs/PHONE_BUILD_GUIDE_UZ.md)
+*.jks
+*.p12

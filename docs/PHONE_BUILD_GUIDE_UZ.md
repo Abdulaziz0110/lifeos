@@ -14,7 +14,7 @@ Yangi `LifeOS-project.zip` ni yana **Upload files** bilan ildizga yuklang. Workf
 **O'rnatishdan oldin:** Ko'proq → Zaxira nusxa → *Hozir zaxira*.
 
 ## Imzo kaliti
-Birinchi run `signing/personal.jks` ni yaratib, repo'ga commit qiladi. Shu bitta kalit bilan har bir build imzolanadi — aks holda Android yangilashni qabul qilmaydi va ilovani o'chirib qayta o'rnatishga to'g'ri keladi (ma'lumot yo'qoladi).
+Imzo kaliti `signing/kalit.p12.gpg` da shifrlangan, paroli faqat GitHub Secrets'da (`KALIT`). Shu bitta kalit bilan har bir build imzolanadi — aks holda Android yangilashni qabul qilmaydi. Android 9 yoki undan yangisi kerak.
 - Kalit paroli repo ichida ochiq — **repo Private bo'lsin**, APK'ni Play Store'ga yuklamang.
 - `signing/` papkasini o'chirmang.
 
