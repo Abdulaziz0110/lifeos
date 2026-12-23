@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write   # ZIP ochib commit qilish, birinchi marta imzo kalitini saqlash, Release yaratish uchun
+  contents: write   # ZIP ochib commit qilish, Release yaratish uchun
   actions: read
 
 env:
@@ -106,35 +106,6 @@ jobs:
           fi
           chmod +x ./gradlew
 
-      - name: Imzo kalitini tayyorlash
-        env:
-          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
-        run: |
-          set -euo pipefail
-          if [ -n "${RELEASE_KEYSTORE_B64:-}" ]; then
-            echo "$RELEASE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "LIFEOS_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-          else
-            # Shaxsiy (maxfiy bo'lmagan) doimiy kalit: har bir build bir xil imzo bilan chiqsin,
-            # shunda yangilash ma'lumotni o'chirmaydi. Repo PRIVATE bo'lishi tavsiya etiladi.
-            if [ ! -f signing/personal.jks ]; then
-              mkdir -p signing
-              keytool -genkeypair -keystore signing/personal.jks -storetype PKCS12 \
-                -alias lifeos -keyalg RSA -keysize 4096 -validity 36500 \
-                -storepass lifeos-personal -keypass lifeos-personal \
-                -dname "CN=LifeOS Personal, O=Personal, C=UZ"
-              printf 'storePassword=lifeos-personal\nkeyAlias=lifeos\nkeyPassword=lifeos-personal\n' > signing/personal.properties
-              if [ "${{ github.event_name }}" != "pull_request" ]; then
-                git config user.name  "github-actions[bot]"
-                git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-                git add signing
-                git commit -m "chore: shaxsiy imzo kaliti (bir martalik)"
-                git push || echo "::warning::kalitni push qilib bo'lmadi"
-              fi
-            fi
-            echo "LIFEOS_KEYSTORE_PATH=$PWD/signing/personal.jks" >> "$GITHUB_ENV"
-          fi
-
       - name: Versiya ma'lumoti
         id: ver
         run: |
@@ -144,9 +115,6 @@ jobs:
 
       - name: APK qurish
         env:
-          LIFEOS_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-          LIFEOS_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          LIFEOS_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           VARIANT: ${{ github.event.inputs.variant || (startsWith(github.ref, 'refs/tags/v') && 'release' || 'debug') }}
         run: |
           set -o pipefail
@@ -161,11 +129,29 @@ jobs:
             ${{ steps.ver.outputs.name && format('-PversionName={0}', steps.ver.outputs.name) || '' }} \
             2>&1 | tee build.log
 
+      # Kalit repoda shifrlangan (signing/kalit.p12.gpg), paroli faqat KALIT secret'ida.
+      # Secret bo'lmasa, build faqat sinov uchun: telefondagi ilova ustiga o'rnatilmaydi.
+      - name: Imzolash
+        id: imzo
+        env:
+          KALIT: ${{ secrets.KALIT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$KALIT" ]; then
+            echo "::warning::KALIT secret'i yo'q. Bu APK faqat sinov uchun, telefonga o'rnatmang."
+            echo "belgi=-SINOV" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for f in app/build/outputs/apk/*/*.apk; do
+            bash signing/imzola.sh "$f" "$RUNNER_TEMP/imzoli.apk"
+            mv "$RUNNER_TEMP/imzoli.apk" "$f"
+          done
+          echo "tayyor=1" >> "$GITHUB_OUTPUT"
+
       - name: Tekshiruvlar (unit test + lint)
         id: checks
         continue-on-error: true
-        env:
-          LIFEOS_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
         run: |
           set -o pipefail
           ./gradlew :core:engine:test :app:testDebugUnitTest :app:lintDebug --stacktrace --no-daemon \
@@ -174,7 +160,7 @@ jobs:
       - name: APK'larni yuklash
         uses: actions/upload-artifact@v4
         with:
-          name: LifeOS-${{ steps.ver.outputs.sha }}-build${{ github.run_number }}
+          name: LifeOS-${{ steps.ver.outputs.sha }}-build${{ github.run_number }}${{ steps.imzo.outputs.belgi }}
           path: app/build/outputs/apk/**/*.apk
           if-no-files-found: error
           retention-days: 30
@@ -213,7 +199,7 @@ jobs:
           { echo '### Build xatosi (oxirgi 120 qator)'; echo; tail -n 120 build.log 2>/dev/null | sed 's/^/    /' || true; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: GitHub Release (tag bo'lsa)
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') && steps.imzo.outputs.tayyor == '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
