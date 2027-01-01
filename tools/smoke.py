@@ -47,8 +47,14 @@ def go(route=None, name=None, expect=None):
 
 adb("wait-for-device"); adb("root"); time.sleep(3); adb("wait-for-device")
 sh("settings put global hide_error_dialogs 1; settings put system screen_off_timeout 1800000", check=False)
+# Butun tizim tili: ro'yxatda o'zbekcha birinchi, inglizcha ikkinchi (ikki tilli telefondagidek)
+sh("setprop persist.sys.locale uz-Latn-UZ; settings put system system_locales uz-Latn-UZ,en-US; setprop sys.boot_completed 0; stop; sleep 2; start")
+for _ in range(60):
+    time.sleep(2)
+    if sh("getprop sys.boot_completed", check=False).strip() == "1": break
+time.sleep(12); print("TIL", sh("getprop persist.sys.locale").strip(), sh("dumpsys activity configuration | grep -m1 -o 'config=.\\{0,80\\}'", check=False).strip())
+sh("input keyevent 82; wm dismiss-keyguard; settings put global hide_error_dialogs 1", check=False)
 adb("install", "-r", OLD)
-sh(f"cmd locale set-app-locales {P} --user 0 --locales uz")
 sh(f"pm grant {P} android.permission.POST_NOTIFICATIONS", check=False)
 sh(f"am start -W -n {P}/.MainActivity"); time.sleep(8); crashes()
 sh(f"am force-stop {P}")
@@ -78,7 +84,7 @@ adb("push", "/tmp/l.db", f"{D}/databases/lifeos.db"); adb("push", "/tmp/s.pb", f
 sh(f"chown -R {uid}:{uid} {D}/databases {D}/files; restorecon -R {D}")
 adb("logcat", "-c")
 
-print("YANGILASH"); print(adb("install", "-r", NEW))
+print("YANGILASH"); print(adb("install", "-r", NEW)); sys.stdout.flush()
 go(None, "00_nima_yangi", "Nima yangi"); tap("OK")
 seen = [x.replace("\u00a0", " ") for x in wait("Cho'ntagimda")]; time.sleep(1); shot("01_home")
 # 1 000 000 - 45 000 - 200 000 + 50 000; Sardor 150 000, Olim 70 000
