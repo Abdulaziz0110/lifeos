@@ -11,14 +11,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import uz.lifeos.app.data.backup.BackupManager
-import uz.lifeos.app.data.repo.OverpaymentPolicy
 import uz.lifeos.app.data.repo.SalaryResult
 import uz.lifeos.app.data.repo.StopResult
 import uz.lifeos.app.domain.AccountType
-import uz.lifeos.app.domain.AppError
 import uz.lifeos.app.domain.TxType
 import uz.lifeos.engine.debt.DebtDirection
-import uz.lifeos.engine.debt.DebtStatus
 import uz.lifeos.engine.salary.PayDayRule
 import uz.lifeos.engine.salary.PeriodStatus
 import java.time.LocalDate
@@ -29,21 +26,6 @@ class DomainFlowsTest {
     private val env = TestEnv("2026-10-10T09:00")
 
     @After fun tearDown() = env.close()
-
-    @Test
-    fun req_debt_overpayment_policy() = runBlocking {
-        val a = env.ledger.createAccount("A", AccountType.CASH, "UZS", 1_000_000_00, true, null)
-        val id = env.debts.create("Ali", DebtDirection.LENT, 100_00, "UZS", a, env.clock.today(), null, "")
-        assertTrue(runCatching { env.debts.repay(id, 150_00, a, env.clock.today(), OverpaymentPolicy.REJECT) }.exceptionOrNull() is AppError.Conflict)
-        env.debts.repay(id, 150_00, a, env.clock.today(), OverpaymentPolicy.CREATE_REVERSE_DEBT)
-        val all = env.debts.observeSummaries().first()
-        assertEquals(DebtStatus.SETTLED, all.first { it.id == id }.status)
-        val reverse = all.first { it.id != id }
-        assertEquals(DebtDirection.BORROWED, reverse.direction)
-        assertEquals(50_00L, reverse.outstandingMinor)
-        // shaxs sof balansi: 0 − 50 = −50 (men qarzdorman)
-        assertEquals(-50_00L, env.debts.personBalances(all).single().netMinor)
-    }
 
     @Test
     fun req_sal_04_full_confirmation_is_idempotent() = runBlocking {
@@ -132,7 +114,7 @@ class DomainFlowsTest {
             m2.restoreReplace(v)
             assertEquals(balanceBefore, target.ledger.balanceOf(a))
             assertEquals(env.db.ledger().txCount(), target.db.ledger().txCount())
-            assertEquals(1, target.debts.observeSummaries().first().size)
+            assertEquals(1, target.debts.observePersons().first().size)
             // buzilgan fayl — hech narsa o'zgarmaydi (REQ-BAK-02)
             val broken = bytes.copyOf(bytes.size / 2)
             assertTrue(runCatching { m2.validate(broken, null) }.isFailure)

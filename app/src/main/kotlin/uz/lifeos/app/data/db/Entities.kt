@@ -7,7 +7,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /*
- * LIFE OS ma'lumotlar bazasi sxemasi (v1). Qoidalar (17-bo'lim):
+ * LIFE OS ma'lumotlar bazasi sxemasi (v2). Qoidalar (17-bo'lim):
  * - pul: *Minor (Long) + currency; Double yo'q
  * - kalendar sanalar: 'yyyy-MM-dd' matn (localDate)
  * - asosiy entity'larda barqaror uuid (backup/merge uchun)
@@ -130,7 +130,7 @@ data class DebtEntity(
 @Entity(
     tableName = "debt_events",
     foreignKeys = [ForeignKey(entity = DebtEntity::class, parentColumns = ["id"], childColumns = ["debtId"], onDelete = ForeignKey.RESTRICT)],
-    indices = [Index(value = ["debtId"]), Index(value = ["uuid"], unique = true)],
+    indices = [Index(value = ["debtId"]), Index(value = ["uuid"], unique = true), Index(value = ["txId"])],
 )
 data class DebtEventEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -143,6 +143,10 @@ data class DebtEventEntity(
     val txId: Long? = null,
     val note: String = "",
     val atMs: Long,
+    /** v2: bekor qilingan yozuv hisobga kirmaydi, lekin o'chmaydi. */
+    @ColumnInfo(defaultValue = "0") val voided: Boolean = false,
+    /** v2: bitta amalda yozilgan hodisalar (to'lov bir nechta qarzga bo'linganda) bitta guruh. */
+    val groupId: String? = null,
 )
 
 @Entity(tableName = "employers", indices = [Index(value = ["uuid"], unique = true)])

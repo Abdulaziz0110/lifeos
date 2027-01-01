@@ -1,5 +1,10 @@
 package uz.lifeos.app.feature.settings
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import uz.lifeos.app.update.UpdateState
+import uz.lifeos.app.update.UpdateCard
+import uz.lifeos.app.core.ui.PlainButton
+import uz.lifeos.app.core.ui.LocalSnack
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -15,13 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -34,24 +36,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import uz.lifeos.app.BuildConfig
 import uz.lifeos.app.R
-import uz.lifeos.app.core.ui.AmountField
 import uz.lifeos.app.core.ui.ChoiceDropdown
 import uz.lifeos.app.core.ui.ScreenScaffold
 import uz.lifeos.app.core.ui.SectionCard
-import uz.lifeos.app.core.ui.parseAmountInput
 import uz.lifeos.app.data.repo.AppSettings
 import uz.lifeos.app.data.repo.ThemeMode
 import uz.lifeos.app.feature.root.LocalContainer
 import uz.lifeos.app.work.Notifications
 import uz.lifeos.engine.money.Currencies
-import uz.lifeos.engine.money.MoneyFormat
 
 /** Sozlamalar (S54). */
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onDoctor: () -> Unit) {
     val c = LocalContainer.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snack = LocalSnack.current
     val s by c.settings.settings.collectAsStateWithLifecycle(AppSettings())
     fun update(block: (AppSettings) -> AppSettings) { scope.launch { c.settings.update(block) } }
 
@@ -69,17 +69,6 @@ fun SettingsScreen(onBack: () -> Unit) {
             SectionCard(title = stringResource(R.string.privacy)) {
                 SwitchRow(stringResource(R.string.secure_screen), stringResource(R.string.secure_screen_sub), s.secureScreen) { v -> update { it.copy(secureScreen = v) } }
                 SwitchRow(stringResource(R.string.hide_amounts), stringResource(R.string.hide_amounts_sub), s.hideAmounts) { v -> update { it.copy(hideAmounts = v) } }
-                Text(stringResource(R.string.no_network_note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            SectionCard(title = stringResource(R.string.money_settings)) {
-                var reserveText by remember(s.baseCurrency) {
-                    mutableStateOf(if (s.reserveMinor == 0L) "" else MoneyFormat.plain(s.reserveMinor, s.baseCurrency))
-                }
-                AmountField(reserveText, { t ->
-                    reserveText = t
-                    val v = if (t.isBlank()) 0L else parseAmountInput(t, s.baseCurrency)
-                    if (v != null && v >= 0) update { it.copy(reserveMinor = v) }
-                }, stringResource(R.string.reserve), supporting = stringResource(R.string.reserve_sub))
             }
             SectionCard(title = stringResource(R.string.notifications)) {
                 SwitchRow(stringResource(R.string.ongoing_notif), stringResource(R.string.ongoing_notif_sub), s.ongoingNotification) { v ->
@@ -87,14 +76,23 @@ fun SettingsScreen(onBack: () -> Unit) {
                     scope.launch { Notifications.refreshOngoing(ctx, c) }
                 }
                 Text(stringResource(if (Notifications.canPost(ctx)) R.string.notif_enabled else R.string.notif_disabled), style = MaterialTheme.typography.bodyMedium)
-                OutlinedButton(onClick = { openNotificationSettings(ctx) }) { Text(stringResource(R.string.open_notification_settings)) }
-            }
-            SectionCard(title = stringResource(R.string.battery_title)) {
-                Text(stringResource(R.string.battery_text, Build.MANUFACTURER), style = MaterialTheme.typography.bodyMedium)
-                OutlinedButton(onClick = { openAppDetails(ctx) }) { Text(stringResource(R.string.open_app_settings)) }
+                PlainButton(stringResource(R.string.open_notification_settings), { openNotificationSettings(ctx) }, Modifier.fillMaxWidth(), R.drawable.ic_bell)
             }
             SectionCard(title = stringResource(R.string.about)) {
-                Text(stringResource(R.string.about_text, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, BuildConfig.GIT_SHA), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.about_text, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodyLarge)
+                val upd by c.updater.state.collectAsStateWithLifecycle()
+                if (upd !is UpdateState.Idle) UpdateCard(upd, c.updater)
+                if (upd !is UpdateState.Ready && upd !is UpdateState.Downloading) PlainButton(stringResource(R.string.upd_check), { c.updater.check(manual = true) }, Modifier.fillMaxWidth(), R.drawable.ic_download)
+                PlainButton(stringResource(R.string.copy_problem), {
+                    scope.launch {
+                        val log = c.db.meta().recentDiagnostics().take(5).joinToString("\n\n") { "${it.tag}: ${it.message}\n${it.stack ?: ""}" }
+                        val text = "LIFE OS ${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_SHA}), Android ${Build.VERSION.RELEASE}, ${Build.MANUFACTURER} ${Build.MODEL}\n\n$log"
+                        ctx.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("LIFE OS", text))
+                        snack?.show(ctx.getString(R.string.copied))
+                    }
+                }, Modifier.fillMaxWidth(), R.drawable.ic_copy)
+                PlainButton(stringResource(R.string.data_doctor), onDoctor, Modifier.fillMaxWidth(), R.drawable.ic_shield)
+                PlainButton(stringResource(R.string.open_app_settings), { openAppDetails(ctx) }, Modifier.fillMaxWidth(), R.drawable.ic_gear)
             }
         }
     }

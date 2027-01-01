@@ -11,7 +11,7 @@ data class AccountBalanceRow(val accountId: Long, val balance: Long)
 
 data class CurrencyTotal(val currency: String, val total: Long)
 
-data class CategoryTotalRow(val categoryId: Long?, val name: String?, val currency: String, val total: Long)
+data class CategoryTotalRow(val categoryId: Long?, val name: String?, val systemKey: String?, val colorHex: String?, val currency: String, val total: Long)
 
 data class DayTotalRow(val localDate: String, val currency: String, val total: Long)
 
@@ -26,6 +26,8 @@ data class CsvRow(
     val note: String,
 )
 
+data class CategoryUse(val categoryId: Long, val n: Int)
+
 data class TxListRow(
     val id: Long,
     val type: String,
@@ -35,6 +37,8 @@ data class TxListRow(
     val note: String,
     val categoryId: Long?,
     val categoryName: String?,
+    val categoryKey: String?,
+    val categoryColor: String?,
     val firstAmount: Long?,
     val currency: String?,
     val accounts: String?,
@@ -96,6 +100,16 @@ interface LedgerDao {
     @Insert
     suspend fun insertCategory(c: CategoryEntity): Long
 
+    @Query("SELECT * FROM categories WHERE id = :id")
+    suspend fun category(id: Long): CategoryEntity?
+
+    @Update
+    suspend fun updateCategory(c: CategoryEntity)
+
+    /** Ko'p ishlatilgan bo'lim oldinda tursin. */
+    @Query("SELECT categoryId AS categoryId, COUNT(*) AS n FROM transactions WHERE status = 'POSTED' AND categoryId IS NOT NULL AND localDate >= :from GROUP BY categoryId")
+    fun observeCategoryUse(from: String): Flow<List<CategoryUse>>
+
     @Query("SELECT COUNT(*) FROM categories")
     suspend fun categoryCount(): Int
 
@@ -120,13 +134,13 @@ interface LedgerDao {
 
     @Query(
         """
-        SELECT t.id, t.type, t.status, t.localDate, t.atMs, t.note, t.categoryId, c.name AS categoryName,
+        SELECT t.id, t.type, t.status, t.localDate, t.atMs, t.note, t.categoryId, c.name AS categoryName, c.systemKey AS categoryKey, c.colorHex AS categoryColor,
                (SELECT p.amountMinor FROM postings p WHERE p.txId = t.id ORDER BY p.id LIMIT 1) AS firstAmount,
                (SELECT p.currency FROM postings p WHERE p.txId = t.id ORDER BY p.id LIMIT 1) AS currency,
                (SELECT GROUP_CONCAT(a.name, ' → ') FROM postings p JOIN accounts a ON a.id = p.accountId WHERE p.txId = t.id) AS accounts
         FROM transactions t
         LEFT JOIN categories c ON c.id = t.categoryId
-        WHERE t.localDate BETWEEN :from AND :to
+        WHERE t.status = 'POSTED' AND t.localDate BETWEEN :from AND :to
         ORDER BY t.localDate DESC, t.atMs DESC, t.id DESC
         LIMIT :limit
         """
@@ -166,7 +180,7 @@ interface LedgerDao {
 
     @Query(
         """
-        SELECT t.categoryId AS categoryId, c.name AS name, p.currency AS currency, SUM(p.amountMinor) AS total
+        SELECT t.categoryId AS categoryId, c.name AS name, c.systemKey AS systemKey, c.colorHex AS colorHex, p.currency AS currency, SUM(p.amountMinor) AS total
         FROM postings p JOIN transactions t ON t.id = p.txId
         LEFT JOIN categories c ON c.id = t.categoryId
         WHERE t.status = 'POSTED' AND t.type IN (:types) AND t.localDate BETWEEN :from AND :to
@@ -185,6 +199,16 @@ interface LedgerDao {
         """
     )
     suspend fun dailyExpense(from: String, to: String): List<DayTotalRow>
+
+    @Query(
+        """
+        SELECT t.localDate AS localDate, p.currency AS currency, SUM(p.amountMinor) AS total
+        FROM postings p JOIN transactions t ON t.id = p.txId
+        WHERE t.status = 'POSTED' AND t.type IN ('EXPENSE', 'REFUND') AND t.localDate BETWEEN :from AND :to
+        GROUP BY t.localDate, p.currency
+        """
+    )
+    fun observeDailyExpense(from: String, to: String): Flow<List<DayTotalRow>>
 
     // ---- eksport (CSV) ----
     @Query(

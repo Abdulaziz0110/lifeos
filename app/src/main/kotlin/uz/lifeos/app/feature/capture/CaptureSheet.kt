@@ -1,5 +1,6 @@
 package uz.lifeos.app.feature.capture
 
+import uz.lifeos.app.core.ui.MainButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,7 +40,6 @@ import uz.lifeos.app.core.ui.LocalFinanceColors
 import uz.lifeos.app.core.ui.LocalSnack
 import uz.lifeos.app.core.ui.errorRes
 import uz.lifeos.app.core.ui.formatMoney
-import uz.lifeos.app.data.repo.OverpaymentPolicy
 import uz.lifeos.app.data.repo.StopResult
 import uz.lifeos.app.di.AppContainer
 import uz.lifeos.app.domain.Account
@@ -51,7 +50,6 @@ import uz.lifeos.app.feature.root.LocalContainer
 import uz.lifeos.app.feature.time.ResolveStopHost
 import uz.lifeos.app.feature.time.rememberStopHandler
 import uz.lifeos.engine.debt.DebtDirection
-import uz.lifeos.engine.debt.DebtStatus
 import uz.lifeos.engine.money.Money
 import uz.lifeos.engine.nlp.CaptureDraft
 import uz.lifeos.engine.nlp.DraftKind
@@ -126,9 +124,7 @@ fun CaptureSheet(onDismiss: () -> Unit) {
                 if (draft.warnings.isNotEmpty()) {
                     Text(draft.warnings.joinToString("\n") { warningText(ctx, it) }, color = LocalFinanceColors.current.warning, style = MaterialTheme.typography.bodyMedium)
                 }
-                Button(onClick = { save(draft) }, enabled = canSave(draft, account), modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.save))
-                }
+                MainButton(stringResource(R.string.save), { save(draft) }, Modifier.fillMaxWidth(), R.drawable.ic_check, enabled = canSave(draft, account))
             }
         }
     }
@@ -208,7 +204,7 @@ private fun DraftChips(
             MenuChip(category?.name ?: stringResource(R.string.category), categories.filter { it.kind == kind }, { it.name }, onCategory, highlight = false, warn = warn)
         }
         d.personName?.let { AssistChip(onClick = {}, label = { Text(it) }) }
-        AssistChip(onClick = {}, label = { Text(d.date.toString() + (d.time?.let { " $it" } ?: "")) })
+        AssistChip(onClick = {}, label = { Text(uz.lifeos.app.core.ui.dayText(d.date) + (d.time?.let { " $it" } ?: "")) })
     }
 }
 
@@ -259,20 +255,19 @@ private suspend fun execute(c: AppContainer, d: CaptureDraft, account: Account?,
             val person = d.personName ?: throw AppError.Validation("person_required")
             val cur = d.currency ?: account?.currency ?: "UZS"
             val acc = account?.takeIf { it.currency == cur }
-            c.debts.create(person, if (d.kind == DraftKind.DEBT_LENT) DebtDirection.LENT else DebtDirection.BORROWED,
+            val ids = c.debts.create(person, if (d.kind == DraftKind.DEBT_LENT) DebtDirection.LENT else DebtDirection.BORROWED,
                 minor(cur), cur, acc?.id, d.date, null, d.title)
-            Outcome.Done(if (acc == null) R.string.debt_saved_no_account else R.string.debt_saved)
+            Outcome.Done(if (acc == null) R.string.debt_saved_no_account else R.string.debt_saved) { c.debts.setVoided(ids, true) }
         }
         DraftKind.DEBT_REPAID_TO_ME, DraftKind.DEBT_I_REPAID -> {
             val person = d.personName ?: throw AppError.Validation("person_required")
             val dir = if (d.kind == DraftKind.DEBT_REPAID_TO_ME) DebtDirection.LENT else DebtDirection.BORROWED
-            val summaries = c.debts.observeSummaries().first()
-            val debt = summaries.firstOrNull {
-                it.personName.equals(person, ignoreCase = true) && it.direction == dir && it.status != DebtStatus.SETTLED && it.status != DebtStatus.WRITTEN_OFF
+            val cur = d.currency ?: account?.currency ?: "UZS"
+            val p = c.debts.observePersons().first().firstOrNull {
+                it.name.equals(person, ignoreCase = true) && it.currency == cur && (if (dir == DebtDirection.LENT) it.netMinor > 0 else it.netMinor < 0)
             } ?: throw AppError.NotFound("debt")
-            val acc = account?.takeIf { it.currency == debt.currency }
-            c.debts.repay(debt.id, minor(debt.currency), acc?.id, d.date, OverpaymentPolicy.REJECT, d.title)
-            Outcome.Done(R.string.saved)
+            val ids = c.debts.settle(p.personId, dir, minor(cur), cur, account?.takeIf { it.currency == cur }?.id, d.date, d.title)
+            Outcome.Done(R.string.saved) { c.debts.setVoided(ids, true) }
         }
     }
 }

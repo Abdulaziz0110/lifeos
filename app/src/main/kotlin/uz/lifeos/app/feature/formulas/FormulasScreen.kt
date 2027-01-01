@@ -1,5 +1,6 @@
 package uz.lifeos.app.feature.formulas
 
+import uz.lifeos.app.core.ui.CoverAction
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -83,7 +84,7 @@ fun FormulasScreen(onBack: () -> Unit) {
     var creating by rememberSaveable { mutableStateOf(false) }
 
     val builtin = BuiltinFormulas.all.map { FormulaItem(builtinName(ctx, it.key), it.source, it.resultKind, null) }
-    ScreenScaffold(stringResource(R.string.formulas), onBack, actions = { TextButton(onClick = { creating = true }) { Text(stringResource(R.string.add)) } }) { padding ->
+    ScreenScaffold(stringResource(R.string.formulas), onBack, actions = { CoverAction(stringResource(R.string.add)) { creating = true } }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
             if (user.isNotEmpty()) {
                 item { Text(stringResource(R.string.my_formulas), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(16.dp)) }

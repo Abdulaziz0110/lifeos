@@ -1,12 +1,12 @@
 package uz.lifeos.app.feature.time
 
+import uz.lifeos.app.core.ui.MainButton
+import uz.lifeos.app.core.ui.PlainButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -106,32 +106,26 @@ fun ResolveStopHost(h: StopHandler) {
                 Text(stringResource(if (p.runningActivityId != null) R.string.resolve_text_other_running else R.string.resolve_text_idle),
                     style = MaterialTheme.typography.bodyMedium)
                 if (p.runningActivityId != null) {
-                    OutlinedButton(onClick = { h.stopCurrentInstead() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.resolve_stop_current)) }
+                    PlainButton(stringResource(R.string.resolve_stop_current), { h.stopCurrentInstead() }, Modifier.fillMaxWidth())
                 }
                 p.proposals.forEach { prop ->
                     when (prop.kind) {
-                        ProposalKind.LAST_EVENT -> FilledTonalButton(onClick = { prop.startMs?.let { h.resolveWithStart(it) } }, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.resolve_from_last, hm(prop.startMs ?: 0L)))
-                        }
-                        ProposalKind.USUAL_START -> FilledTonalButton(onClick = { prop.startMs?.let { h.resolveWithStart(it) } }, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.resolve_usual, hm(prop.startMs ?: 0L)))
-                        }
+                        ProposalKind.LAST_EVENT -> PlainButton(stringResource(R.string.resolve_from_last, hm(prop.startMs ?: 0L)), { prop.startMs?.let { h.resolveWithStart(it) } }, Modifier.fillMaxWidth())
+                        ProposalKind.USUAL_START -> PlainButton(stringResource(R.string.resolve_usual, hm(prop.startMs ?: 0L)), { prop.startMs?.let { h.resolveWithStart(it) } }, Modifier.fillMaxWidth())
                         ProposalKind.PICK_TIME -> {
                             if (picking) {
                                 TimePickerDialogButton(pickTime, { pickTime = it }, stringResource(R.string.started_at), Modifier.fillMaxWidth())
-                                FilledTonalButton(onClick = {
+                                MainButton(stringResource(R.string.save), {
                                     val day = Instant.ofEpochMilli(p.stopAtMs).atZone(zone).toLocalDate()
                                     var start = ZonedDateTime.of(day, pickTime, zone).toInstant().toEpochMilli()
                                     if (start >= p.stopAtMs) start -= 24 * 3_600_000L
                                     h.resolveWithStart(start)
-                                }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.save)) }
+                                }, Modifier.fillMaxWidth())
                             } else {
-                                OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.resolve_pick)) }
+                                PlainButton(stringResource(R.string.resolve_pick), { picking = true }, Modifier.fillMaxWidth())
                             }
                         }
-                        ProposalKind.MARK_ONLY -> OutlinedButton(onClick = { h.markOnly() }, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.resolve_mark_only))
-                        }
+                        ProposalKind.MARK_ONLY -> PlainButton(stringResource(R.string.resolve_mark_only), { h.markOnly() }, Modifier.fillMaxWidth())
                     }
                 }
             }

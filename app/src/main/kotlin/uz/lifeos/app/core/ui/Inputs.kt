@@ -128,29 +128,32 @@ fun DatePickerButton(date: LocalDate?, onChange: (LocalDate?) -> Unit, label: St
     OutlinedCard(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { open = true }) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(date?.toString() ?: stringResource(R.string.no_date), style = MaterialTheme.typography.bodyLarge)
+            Text(date?.let { dayText(it) } ?: stringResource(R.string.no_date), style = MaterialTheme.typography.bodyLarge)
         }
     }
-    if (open) {
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = (date ?: LocalDate.now()).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
-        )
-        DatePickerDialog(
-            onDismissRequest = { open = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let { onChange(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
-                    open = false
-                }) { Text(stringResource(R.string.ok)) }
-            },
-            dismissButton = {
-                Row {
-                    if (allowClear) TextButton(onClick = { onChange(null); open = false }) { Text(stringResource(R.string.clear)) }
-                    TextButton(onClick = { open = false }) { Text(stringResource(R.string.cancel)) }
-                }
-            },
-        ) { DatePicker(state = state) }
-    }
+    if (open) DateDialog(date, onDismiss = { open = false }, allowClear = allowClear) { onChange(it); open = false }
+}
+
+/** Kalendar oynasi. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DateDialog(date: LocalDate?, onDismiss: () -> Unit, allowClear: Boolean = false, onPick: (LocalDate?) -> Unit) {
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = (date ?: LocalDate.now()).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+    )
+    val link = linkColor()
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = { state.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) } }) { Text(stringResource(R.string.ok), color = link) }
+        },
+        dismissButton = {
+            Row {
+                if (allowClear) TextButton(onClick = { onPick(null) }) { Text(stringResource(R.string.clear), color = link) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = link) }
+            }
+        },
+    ) { DatePicker(state = state) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

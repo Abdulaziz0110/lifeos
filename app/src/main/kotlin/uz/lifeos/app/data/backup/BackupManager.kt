@@ -106,6 +106,22 @@ class BackupManager(private val context: Context, private val db: LifeOsDatabase
         out.flush()
     }
 
+    private val autoDir get() = File(context.filesDir, "auto_backup").apply { mkdirs() }
+
+    /** O'zi olinadigan nusxa: kuniga bitta, oxirgi 7 tasi turadi. [force] - yangilanishdan oldin. */
+    suspend fun autoBackup(force: Boolean = false): Boolean {
+        val target = File(autoDir, "lifeos-${java.time.LocalDate.now()}.lifeosbak")
+        if (target.exists() && !force) return false
+        if (db.ledger().txCount() == 0 && db.debts().debts().isEmpty()) return false
+        val tmp = File(autoDir, "tmp").apply { writeBytes(createBackupBytes()) }
+        if (!tmp.renameTo(target)) return false
+        autoBackups().drop(7).forEach { it.delete() }
+        return true
+    }
+
+    /** Yangisi birinchi. */
+    fun autoBackups(): List<File> = autoDir.listFiles()?.filter { it.name.endsWith(".lifeosbak") }?.sortedByDescending { it.name }.orEmpty()
+
     private fun rowToJson(c: Cursor): JSONObject {
         val o = JSONObject()
         for (i in 0 until c.columnCount) {

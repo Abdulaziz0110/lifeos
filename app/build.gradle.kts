@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -7,23 +5,13 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-// ---- Versiya (CI: -PversionCode=<git rev-list --count HEAD>) ----
+// ---- Versiya (CI: -PversionCode=<100 + run_number>) ----
 val ciVersionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
-val ciVersionName = (project.findProperty("versionName") as String?) ?: "1.0.$ciVersionCode"
+val ciVersionName = (project.findProperty("versionName") as String?) ?: "2.0.$ciVersionCode"
 val gitSha = (project.findProperty("gitSha") as String?) ?: "local"
 
-// ---- Doimiy imzo kaliti (docs/PHONE_BUILD_GUIDE_UZ.md, 22.3-bo'lim) ----
-/** Bo'sh muhit o'zgaruvchisi (GitHub secret yo'q bo'lsa "") — yo'q deb hisoblanadi. */
-fun env(name: String): String? = System.getenv(name)?.takeIf { it.isNotBlank() }
-
-val keystorePath: String = env("LIFEOS_KEYSTORE_PATH") ?: rootProject.file("signing/personal.jks").path
-val signingProps = Properties().apply {
-    val f = rootProject.file("signing/personal.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
-}
-val hasPersonalKey = file(keystorePath).exists()
-
 android {
+    sourceSets { getByName("debug").assets.srcDir("$projectDir/schemas") }
     namespace = "uz.lifeos.app"
     compileSdk = 35
 
@@ -39,27 +27,13 @@ android {
         resourceConfigurations += listOf("uz", "ru", "en")
     }
 
-    signingConfigs {
-        if (hasPersonalKey) {
-            create("lifeos") {
-                storeFile = file(keystorePath)
-                storePassword = env("LIFEOS_KEYSTORE_PASSWORD") ?: signingProps.getProperty("storePassword")
-                keyAlias = env("LIFEOS_KEY_ALIAS") ?: signingProps.getProperty("keyAlias")
-                keyPassword = env("LIFEOS_KEY_PASSWORD") ?: signingProps.getProperty("keyPassword")
-            }
-        }
-    }
-
     buildTypes {
-        debug {
-            // L1: suffix yo'q — debug va release bir-birining ustiga o'rnatiladi
-            if (hasPersonalKey) signingConfig = signingConfigs.getByName("lifeos")
-        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (hasPersonalKey) signingConfigs.getByName("lifeos") else signingConfigs.getByName("debug")
+            // Vaqtinchalik imzo; haqiqiysini GitHub Actions qo'yadi (signing/imzola.sh)
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
@@ -76,6 +50,12 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all { t ->
+            t.maxHeapSize = "2g"
+            t.systemProperty("robolectric.graphicsMode", "NATIVE")
+            // Ekranlarni rasmga olish: SHOTS=/papka ./gradlew :app:testDebugUnitTest --tests '*ShotTest*'
+            System.getenv("SHOTS")?.let { t.systemProperty("shots", it); t.outputs.upToDateWhen { false } }
+        }
     }
     lint {
         abortOnError = true
@@ -111,14 +91,15 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.datastore.preferences)
-    implementation(libs.androidx.glance.appwidget)
-    implementation(libs.androidx.glance.material3)
     implementation(libs.kotlinx.coroutines.android)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.room.testing)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
 }

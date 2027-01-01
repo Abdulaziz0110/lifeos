@@ -3,7 +3,7 @@
     <shortcut
         android:shortcutId="expense"
         android:enabled="true"
-        android:icon="@drawable/ic_shortcut_money"
+        android:icon="@drawable/ic_shortcut_spend"
         android:shortcutShortLabel="@string/shortcut_expense">
         <intent
             android:action="uz.lifeos.app.quick.EXPENSE"
@@ -11,22 +11,22 @@
             android:targetClass="uz.lifeos.app.QuickEntryActivity" />
     </shortcut>
     <shortcut
-        android:shortcutId="work"
+        android:shortcutId="debt"
         android:enabled="true"
-        android:icon="@drawable/ic_shortcut_timer"
-        android:shortcutShortLabel="@string/shortcut_work">
+        android:icon="@drawable/ic_shortcut_debt"
+        android:shortcutShortLabel="@string/shortcut_debt">
         <intent
-            android:action="uz.lifeos.app.quick.TOGGLE_WORK"
+            android:action="uz.lifeos.app.quick.DEBT"
             android:targetPackage="uz.lifeos.app"
             android:targetClass="uz.lifeos.app.QuickEntryActivity" />
     </shortcut>
     <shortcut
-        android:shortcutId="task"
+        android:shortcutId="income"
         android:enabled="true"
-        android:icon="@drawable/ic_shortcut_task"
-        android:shortcutShortLabel="@string/shortcut_task">
+        android:icon="@drawable/ic_shortcut_income"
+        android:shortcutShortLabel="@string/shortcut_income">
         <intent
-            android:action="uz.lifeos.app.quick.TASK"
+            android:action="uz.lifeos.app.quick.INCOME"
             android:targetPackage="uz.lifeos.app"
             android:targetClass="uz.lifeos.app.QuickEntryActivity" />
     </shortcut>

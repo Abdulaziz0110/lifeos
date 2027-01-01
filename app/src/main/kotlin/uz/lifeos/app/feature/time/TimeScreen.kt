@@ -6,6 +6,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import uz.lifeos.app.core.ui.dayText
+import uz.lifeos.app.core.ui.ScreenScaffold
+import uz.lifeos.app.core.ui.PickChip
+import uz.lifeos.app.core.ui.PlainButton
+import uz.lifeos.app.core.ui.MainButton
+import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,7 +33,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,7 +40,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,7 +79,6 @@ import uz.lifeos.app.domain.Activity
 import uz.lifeos.app.domain.ActivityType
 import uz.lifeos.app.domain.Dates
 import uz.lifeos.app.feature.root.LocalContainer
-import uz.lifeos.app.feature.today.ActivityPanel
 import uz.lifeos.app.work.Notifications
 import uz.lifeos.engine.time.SessionSplitter
 import java.time.Instant
@@ -136,7 +142,7 @@ class TimeVm(private val c: AppContainer) : ViewModel() {
 private val palette = listOf("#0F6B6E", "#2F63CC", "#7A4FD1", "#C2417A", "#C8392F", "#D9731A", "#B28A00", "#5F8F1F", "#1F8F6F", "#4A6A8A", "#8B5E3C", "#6B7480")
 
 @Composable
-fun TimeScreen() {
+fun TimeScreen(onBack: () -> Unit) {
     val c = LocalContainer.current
     val vm: TimeVm = viewModel { TimeVm(c) }
     val running by vm.running.collectAsStateWithLifecycle()
@@ -157,16 +163,15 @@ fun TimeScreen() {
         vm.start(id) { e -> snack?.show(err(e)) }
     }
 
+    ScreenScaffold(stringResource(R.string.tab_time), onBack) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             ActivityPanel(running, activities, onStart = startWithPermission, onStop = { stopHandler.stop(null) }, onPause = { vm.pause() })
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { vm.undo { ok -> snack?.show(ctx.getString(if (ok) R.string.undone else R.string.nothing_to_undo)) } }) {
-                    Text(stringResource(R.string.undo_last))
-                }
-                OutlinedButton(onClick = { backfillOpen = true }) { Text(stringResource(R.string.add_past_time)) }
+                PlainButton(stringResource(R.string.undo_last), { vm.undo { ok -> snack?.show(ctx.getString(if (ok) R.string.undone else R.string.nothing_to_undo)) } }, Modifier.weight(1f))
+                PlainButton(stringResource(R.string.add_past_time), { backfillOpen = true }, Modifier.weight(1f))
             }
         }
         item {
@@ -174,11 +179,11 @@ fun TimeScreen() {
             SectionCard(title = null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { vm.shiftDay(-1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.prev_day)) }
-                    Text(d?.date?.toString() ?: "", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text(d?.date?.let { dayText(it) } ?: "", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     IconButton(onClick = { vm.shiftDay(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.next_day)) }
                 }
                 if (d != null) {
-                    Text(stringResource(R.string.tracked_total, Notifications.formatDuration(d.totalMs)), style = LifeType.monoTime)
+                    Text(stringResource(R.string.tracked_total, Notifications.formatDuration(d.totalMs)), style = MaterialTheme.typography.bodyLarge)
                     Text(stringResource(R.string.untracked_total, Notifications.formatDuration(d.untrackedMs)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val max = d.totals.maxOfOrNull { it.second } ?: 1L
                     d.totals.forEach { (a, ms) ->
@@ -213,6 +218,8 @@ fun TimeScreen() {
         }
     }
 
+    }
+
     ResolveStopHost(stopHandler)
 
     if (backfillOpen) {
@@ -225,7 +232,7 @@ fun TimeScreen() {
             title = { Text(stringResource(R.string.add_past_time)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(date.toString(), style = MaterialTheme.typography.labelLarge)
+                    Text(dayText(date), style = MaterialTheme.typography.labelLarge)
                     ChoiceDropdown(stringResource(R.string.activity), activities, act, { it.name }, { act = it })
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TimePickerDialogButton(start, { start = it }, stringResource(R.string.start_time), Modifier.weight(1f))
@@ -297,3 +304,46 @@ fun activityTypeLabel(ctx: android.content.Context, t: ActivityType): String = c
         ActivityType.OTHER -> R.string.act_type_other
     }
 )
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun ActivityPanel(
+    running: RunningActivity?,
+    favorites: List<Activity>,
+    onStart: (Long) -> Unit,
+    onStop: () -> Unit,
+    onPause: () -> Unit,
+) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(running?.session?.startMs, running?.isPaused) {
+        while (running != null && !running.isPaused) { now = System.currentTimeMillis(); delay(1000) }
+        now = System.currentTimeMillis()
+    }
+    SectionCard(title = stringResource(R.string.current_activity)) {
+        if (running != null) {
+            Text(running.activity.name, style = MaterialTheme.typography.titleMedium)
+            val ms = TimeRepository.effectiveMs(running.session, now)
+            Text(formatHms(ms), style = LifeType.bigTimer, color = if (running.isPaused) MaterialTheme.colorScheme.onSurfaceVariant else uz.lifeos.app.core.ui.linkColor())
+            if (running.isPaused) Text(stringResource(R.string.time_paused), style = MaterialTheme.typography.labelSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MainButton(stringResource(R.string.action_stop), onStop, Modifier.weight(1f), R.drawable.ic_stop, container = Color(0xFFBF3027))
+                PlainButton(stringResource(if (running.isPaused) R.string.action_resume else R.string.action_pause), onPause, Modifier.weight(1f), if (running.isPaused) R.drawable.ic_play else R.drawable.ic_pause)
+            }
+        } else {
+            Text(stringResource(R.string.no_activity_running), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        val others = favorites.filter { it.id != running?.activity?.id }
+        if (others.isNotEmpty()) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                others.forEach { a ->
+                    PickChip(a.name, false, { onStart(a.id) }, icon = R.drawable.ic_play)
+                }
+            }
+        }
+    }
+}
+
+fun formatHms(ms: Long): String {
+    val s = ms / 1000
+    return String.format(java.util.Locale.ROOT, "%d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60)
+}

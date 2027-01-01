@@ -16,14 +16,28 @@ class ArchitectureRulesTest {
     }
 
     @Test
-    fun req_sec_01_manifest_has_no_internet_and_backup_disabled() {
+    fun req_sec_01_internet_only_for_updates_and_backup_disabled() {
         val manifest = File(main, "AndroidManifest.xml").readText()
-        assertTrue("INTERNET ruxsati e'lon qilinmasligi kerak",
-            !Regex("""uses-permission\s+android:name="android.permission.INTERNET"\s*/>""").containsMatchIn(manifest))
-        assertTrue("INTERNET merge orqali olib tashlanishi kerak", manifest.contains("android.permission.INTERNET\" tools:node=\"remove\""))
         assertTrue(manifest.contains("android:allowBackup=\"false\""))
         listOf("READ_SMS", "READ_CONTACTS", "ACCESS_FINE_LOCATION", "MANAGE_EXTERNAL_STORAGE", "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "CAMERA")
             .forEach { assertTrue("$it bo'lmasligi kerak", !manifest.contains("android.permission.$it")) }
+        // Internetga faqat yangilovchi chiqadi, faqat o'qiydi va faqat shu loyiha Release'idan
+        val net = Regex("""java\.net\.(URL|HttpURLConnection|Socket)|openConnection|okhttp|WebView""")
+        assertTrue(kotlinFiles.filter { net.containsMatchIn(it.readText()) }.map { it.name } == listOf("Updater.kt"))
+        val updater = kotlinFiles.first { it.name == "Updater.kt" }.readText()
+        assertTrue(Regex("https?://[^\"]+").findAll(updater).map { it.value }.toList() == listOf("https://github.com/Abdulaziz0110/lifeos/releases/latest/download"))
+        assertTrue("faqat o'qish", !updater.contains("doOutput") && !updater.contains("requestMethod"))
+    }
+
+    /** Vidjet ranglari (XML) ilova ranglari (Compose) bilan bir xil bo'lsin. */
+    @Test
+    fun widget_colors_match_theme() {
+        val theme = File(main, "kotlin/uz/lifeos/app/core/ui/Theme.kt").readText()
+        listOf("values", "values-night").forEach { dir ->
+            Regex("""<color name="widget_\w+">#(\w{6})<""").findAll(File(main, "res/$dir/colors.xml").readText()).forEach {
+                assertTrue("$dir ${it.value}", theme.contains("0xFF${it.groupValues[1]}"))
+            }
+        }
     }
 
     @Test

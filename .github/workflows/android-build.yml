@@ -1,214 +1,213 @@
 name: Android Build
 
+# Tartib: build -> test va lint -> imzo -> emulyatorda eski versiya ustiga yangilab sinash -> Release.
+# Birortasi yiqilsa, Release chiqmaydi. Fayl nomini o'zgartirmang: versiya raqami run_number'dan olinadi.
 on:
   push:
     branches: [main, master]
-    tags: ['v*']
     paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
   workflow_dispatch:
-    inputs:
-      variant:
-        description: "Qurish turi"
-        type: choice
-        options: [debug, release, both]
-        default: debug
 
 concurrency:
   group: android-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
-  contents: write   # ZIP ochib commit qilish, Release yaratish uchun
-  actions: read
+  contents: write
 
 env:
-  # DIQQAT: gradle/wrapper/gradle-wrapper.properties dagi distributionUrl versiyasi bilan BIR XIL bo'lsin
-  GRADLE_VERSION: "8.11.1"
-  GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.daemon.jvm.options=-Xmx2g"
+  GRADLE_OPTS: "-Dorg.gradle.daemon=false"
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      code: ${{ steps.ver.outputs.code }}
+      name: ${{ steps.ver.outputs.name }}
+      signed: ${{ steps.sign.outputs.signed }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Loyiha ZIP'ini ochish (SINXRON rejim)
-        if: github.event_name != 'pull_request'
+      - name: Unpack project ZIP if one was uploaded
+        if: github.event_name == 'push'
         run: |
           set -euo pipefail
           ZIPS=$(ls -1 ./*.zip 2>/dev/null || true)
           if [ -n "$ZIPS" ]; then
             COUNT=$(echo "$ZIPS" | grep -c . || true)
-            if [ "$COUNT" -ne 1 ]; then
-              echo "::error::Repozitoriy ildizida aynan bitta .zip bo'lishi kerak (topildi: $COUNT)."; exit 1
-            fi
-            ZIP="$ZIPS"
-            ZIPNAME=$(basename "$ZIP")
-            rm -rf /tmp/unz && mkdir /tmp/unz
-            unzip -q "$ZIP" -d /tmp/unz
-            ROOT=/tmp/unz
-            # zip ichida bitta yuqori papka bo'lsa, uni olib tashlash
-            if [ ! -f "$ROOT/settings.gradle.kts" ] && [ ! -f "$ROOT/settings.gradle" ]; then
-              SUB=$(find /tmp/unz -maxdepth 2 \( -name settings.gradle.kts -o -name settings.gradle \) -print -quit)
-              [ -n "$SUB" ] && ROOT=$(dirname "$SUB")
-            fi
-            if [ ! -f "$ROOT/settings.gradle.kts" ] && [ ! -f "$ROOT/settings.gradle" ]; then
-              echo "::error::ZIP ichida Gradle loyiha topilmadi."; exit 1
-            fi
+            if [ "$COUNT" -ne 1 ]; then echo "::error::Exactly one .zip expected in the repo root (found $COUNT)"; exit 1; fi
+            ZIPNAME=$(basename "$ZIPS")
+            rm -rf /tmp/unz && mkdir /tmp/unz && unzip -q "$ZIPNAME" -d /tmp/unz
+            SETTINGS=$(find /tmp/unz -maxdepth 3 -name settings.gradle.kts -print -quit)
+            if [ -z "$SETTINGS" ]; then echo "::error::No Gradle project inside the ZIP"; exit 1; fi
+            ROOT=$(dirname "$SETTINGS")
             rm -rf "$ROOT/.git" "$ROOT/.github" "$ROOT/signing"
-            # SINXRON: eski loyiha fayllari o'chiriladi, faqat .git, .github, signing (imzo kaliti) va zip qoladi.
-            # Aks holda eski versiyadan qolgan .kt fayllar yangisi bilan birga kompilyatsiya bo'lib, xato beradi.
             find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github ! -name signing ! -name "$ZIPNAME" -exec rm -rf {} +
             cp -a "$ROOT"/. .
-            git rm -q --cached "$ZIP" || true
-            rm -f "$ZIP"
+            git rm -q --cached "$ZIPNAME" || true
+            rm -f "$ZIPNAME"
             git config user.name  "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add -A
-            if git diff --cached --quiet; then
-              echo "O'zgarish yo'q"
-            else
-              git commit -m "chore: loyiha ZIP'dan ochildi (sinxron)"
-              git push
-            fi
-          elif [ ! -f settings.gradle.kts ] && [ ! -f settings.gradle ]; then
-            echo "::error::Na Gradle loyiha, na .zip topildi. LifeOS-project.zip ni repozitoriy ildiziga yuklang."; exit 1
+            git diff --cached --quiet || { git commit -m "chore: project unpacked from ZIP"; git push; }
           fi
 
-      - name: JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Android SDK
-        uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v3
         with:
-          # yangi cmdline-tools'da eski 'tools' paketi yo'q - shuning uchun faqat platform-tools
           packages: 'platform-tools'
 
-      - name: Gradle (kesh bilan)
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: ${{ env.GRADLE_VERSION }}
-          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-      - name: Gradle wrapper mavjudligini ta'minlash
-        run: |
-          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
-            echo "::warning::gradle-wrapper.jar topilmadi, generatsiya qilinmoqda"
-            gradle wrapper --gradle-version "$GRADLE_VERSION" --no-daemon
-          fi
-          chmod +x ./gradlew
-
-      - name: Versiya ma'lumoti
+      - name: Version
         id: ver
         run: |
-          echo "code=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+          CODE=$((100 + GITHUB_RUN_NUMBER))
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=2.0.$CODE" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "name=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"; else echo "name=" >> "$GITHUB_OUTPUT"; fi
 
-      - name: APK qurish
-        env:
-          VARIANT: ${{ github.event.inputs.variant || (startsWith(github.ref, 'refs/tags/v') && 'release' || 'debug') }}
+      - name: Build release APK
         run: |
           set -o pipefail
-          case "$VARIANT" in
-            debug)   TASKS=":app:assembleDebug" ;;
-            release) TASKS=":app:assembleRelease" ;;
-            both)    TASKS=":app:assembleDebug :app:assembleRelease" ;;
-          esac
-          ./gradlew $TASKS --stacktrace --no-daemon \
-            -PversionCode=${{ steps.ver.outputs.code }} \
-            -PgitSha=${{ steps.ver.outputs.sha }} \
-            ${{ steps.ver.outputs.name && format('-PversionName={0}', steps.ver.outputs.name) || '' }} \
-            2>&1 | tee build.log
+          chmod +x ./gradlew
+          ./gradlew :app:assembleRelease --stacktrace \
+            -PversionCode=${{ steps.ver.outputs.code }} -PversionName=${{ steps.ver.outputs.name }} -PgitSha=${{ steps.ver.outputs.sha }} 2>&1 | tee build.log
 
-      # Kalit repoda shifrlangan (signing/kalit.p12.gpg), paroli faqat KALIT secret'ida.
-      # Secret bo'lmasa, build faqat sinov uchun: telefondagi ilova ustiga o'rnatilmaydi.
-      - name: Imzolash
-        id: imzo
+      - name: Unit tests and lint
+        env:
+          SHOTS: ${{ github.workspace }}/shots
+        run: |
+          set -o pipefail
+          ./gradlew :core:engine:test :app:testDebugUnitTest :app:lintRelease --stacktrace 2>&1 | tee checks.log
+
+      - name: APK without my key (for the emulator test)
+        run: mkdir -p out && cp app/build/outputs/apk/release/app-release.apk out/test.apk
+
+      # Kalit repoda shifrlangan, paroli faqat KALIT secret'ida
+      - name: Sign
+        id: sign
         env:
           KALIT: ${{ secrets.KALIT }}
-        shell: bash
         run: |
           set -euo pipefail
           if [ -z "$KALIT" ]; then
-            echo "::warning::KALIT secret'i yo'q. Bu APK faqat sinov uchun, telefonga o'rnatmang."
-            echo "belgi=-SINOV" >> "$GITHUB_OUTPUT"
+            echo "::warning::KALIT secret is missing: test build only, no Release"
             exit 0
           fi
-          for f in app/build/outputs/apk/*/*.apk; do
-            bash signing/imzola.sh "$f" "$RUNNER_TEMP/imzoli.apk"
-            mv "$RUNNER_TEMP/imzoli.apk" "$f"
-          done
-          echo "tayyor=1" >> "$GITHUB_OUTPUT"
+          bash signing/imzola.sh app/build/outputs/apk/release/app-release.apk out/LifeOS.apk
+          echo "signed=1" >> "$GITHUB_OUTPUT"
 
-      - name: Tekshiruvlar (unit test + lint)
-        id: checks
-        continue-on-error: true
-        run: |
-          set -o pipefail
-          ./gradlew :core:engine:test :app:testDebugUnitTest :app:lintDebug --stacktrace --no-daemon \
-            -PversionCode=${{ steps.ver.outputs.code }} 2>&1 | tee checks.log
-
-      - name: APK'larni yuklash
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: LifeOS-${{ steps.ver.outputs.sha }}-build${{ github.run_number }}${{ steps.imzo.outputs.belgi }}
-          path: app/build/outputs/apk/**/*.apk
+          name: LifeOS-${{ steps.ver.outputs.name }}
+          path: out/*.apk
           if-no-files-found: error
           retention-days: 30
 
-      - name: Hisobotlarni yuklash (xato bo'lsa ham)
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
           name: reports-${{ github.run_number }}
           path: |
-            build.log
-            checks.log
+            *.log
+            shots/**
             **/build/reports/**
             **/build/test-results/**
-            app/schemas/**
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Qisqa xulosa
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: LifeOS-${{ needs.build.outputs.name }}
+          path: new
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      # 1.0 versiya (baza v1) va yangisi shu yerda bitta vaqtinchalik kalit bilan imzolanadi
+      - name: Build the old 1.0 version and sign both with one temporary key
+        run: |
+          set -euo pipefail
+          git worktree add /tmp/old c697845
+          (cd /tmp/old && chmod +x gradlew && ./gradlew :app:assembleDebug -PversionCode=17)
+          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          keytool -genkeypair -keystore /tmp/t.jks -storepass android -keypass android -alias t -keyalg RSA -validity 30 -dname CN=test
+          mkdir -p apk
+          "$SIGNER" sign --ks /tmp/t.jks --ks-pass pass:android --out apk/old.apk /tmp/old/app/build/outputs/apk/debug/app-debug.apk
+          "$SIGNER" sign --ks /tmp/t.jks --ks-pass pass:android --out apk/new.apk new/test.apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Update over the old version and walk through the app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: python3 tools/smoke.py apk/old.apk apk/new.apk
+
+      - uses: actions/upload-artifact@v4
         if: always()
-        run: |
-          {
-            echo "## LIFE OS 2 build"
-            echo "- Commit: ${{ steps.ver.outputs.sha }} | versionCode: ${{ steps.ver.outputs.code }}"
-            echo "- Tekshiruvlar: ${{ steps.checks.outcome }}"
-            for f in app/build/outputs/apk/*/*.apk; do
-              if [ -f "$f" ]; then
-                echo "- $(basename "$f") - $(du -h "$f" | cut -f1) - sha256 $(sha256sum "$f" | cut -c1-16)"
-              fi
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
+        with:
+          name: emulator-${{ github.run_number }}
+          path: smoke/
+          if-no-files-found: ignore
+          retention-days: 14
 
-      - name: Build xatosi bo'lsa - oxirgi qatorlar
-        if: failure()
-        run: |
-          { echo '### Build xatosi (oxirgi 120 qator)'; echo; tail -n 120 build.log 2>/dev/null | sed 's/^/    /' || true; } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: GitHub Release (tag bo'lsa)
-        if: startsWith(github.ref, 'refs/tags/v') && steps.imzo.outputs.tayyor == '1'
+  release:
+    needs: [build, emulator]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.signed == '1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: LifeOS-${{ needs.build.outputs.name }}
+          path: out
+      - name: Publish Release (apps update themselves from it)
         env:
           GH_TOKEN: ${{ github.token }}
+          CODE: ${{ needs.build.outputs.code }}
+          NAME: ${{ needs.build.outputs.name }}
         run: |
-          APK=$(ls app/build/outputs/apk/release/*.apk | head -n1)
-          gh release create "$GITHUB_REF_NAME" "$APK" --title "LIFE OS $GITHUB_REF_NAME" --generate-notes || \
-          gh release upload "$GITHUB_REF_NAME" "$APK" --clobber
-
-      - name: Tekshiruvlar muvaffaqiyatsiz bo'lsa - run'ni qizil qilish
-        if: steps.checks.outcome == 'failure'
-        run: |
-          echo "::error::Unit test yoki lint muvaffaqiyatsiz (APK baribir yuklandi). Hisobotlar artifact'da."
-          exit 1
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os
+          apk = open("out/LifeOS.apk", "rb").read()
+          notes = open("docs/NIMA_YANGI.txt", encoding="utf-8").read().strip()
+          json.dump({"versionCode": int(os.environ["CODE"]), "versionName": os.environ["NAME"], "sha256": hashlib.sha256(apk).hexdigest(),
+                     "size": len(apk), "notes": notes}, open("out/version.json", "w", encoding="utf-8"), ensure_ascii=False)
+          PY
+          gh release create "v$NAME" out/LifeOS.apk out/version.json --title "LIFE OS $NAME" --notes-file docs/NIMA_YANGI.txt --target "$GITHUB_SHA" --latest

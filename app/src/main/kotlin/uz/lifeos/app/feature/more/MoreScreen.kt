@@ -1,5 +1,23 @@
 package uz.lifeos.app.feature.more
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import uz.lifeos.app.core.ui.PlainButton
+import uz.lifeos.app.core.ui.MainButton
+import uz.lifeos.app.feature.home.Sheet
+import uz.lifeos.app.feature.home.RowRule
+import uz.lifeos.app.core.ui.linkColor
+import uz.lifeos.app.core.ui.LocalDaftar
+import uz.lifeos.app.core.ui.Cover
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
+import androidx.annotation.StringRes
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,10 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,22 +50,42 @@ import uz.lifeos.app.data.repo.FindingKind
 import uz.lifeos.app.feature.root.LocalContainer
 import uz.lifeos.app.feature.root.Routes
 
-/** "Ko'proq" markazi (S40). Faqat ishlaydigan modullar ko'rsatiladi. */
+private class Item(@StringRes val title: Int, @StringRes val sub: Int, val route: String, @DrawableRes val icon: Int)
+
+/** Boshqa bo'limlar. Pul bo'limlari yuqorida. */
 @Composable
 fun MoreScreen(nav: NavController) {
-    val items = listOf(
-        Triple(R.string.salary, R.string.more_salary_sub, Routes.SALARY),
-        Triple(R.string.debts, R.string.more_debts_sub, Routes.DEBTS),
-        Triple(R.string.presets, R.string.more_presets_sub, Routes.PRESETS),
-        Triple(R.string.formulas, R.string.more_formulas_sub, Routes.FORMULAS),
-        Triple(R.string.backup, R.string.more_backup_sub, Routes.BACKUP),
-        Triple(R.string.data_doctor, R.string.more_doctor_sub, Routes.DOCTOR),
-        Triple(R.string.settings, R.string.more_settings_sub, Routes.SETTINGS),
+    val groups = listOf(
+        listOf(
+            Item(R.string.accounts, R.string.more_accounts_sub, Routes.ACCOUNTS, R.drawable.ic_wallet),
+            Item(R.string.salary, R.string.more_salary_sub, Routes.SALARY, R.drawable.ic_salary),
+            Item(R.string.presets, R.string.more_presets_sub, Routes.PRESETS, R.drawable.ic_bolt),
+        ),
+        listOf(
+            Item(R.string.tab_time, R.string.more_time_sub, Routes.TIME, R.drawable.ic_clock),
+            Item(R.string.tab_plan, R.string.more_plan_sub, Routes.PLAN, R.drawable.ic_tasks),
+            Item(R.string.formulas, R.string.more_formulas_sub, Routes.FORMULAS, R.drawable.ic_calc),
+        ),
+        listOf(
+            Item(R.string.backup, R.string.more_backup_sub, Routes.BACKUP, R.drawable.ic_save),
+            Item(R.string.settings, R.string.more_settings_sub, Routes.SETTINGS, R.drawable.ic_gear),
+        ),
     )
-    LazyColumn(Modifier.fillMaxSize()) {
-        item { Text(stringResource(R.string.tab_more), style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(16.dp)) }
-        items.forEach { (title, sub, route) ->
-            item(key = route) { ListRow(stringResource(title), stringResource(sub), onClick = { nav.navigate(route) }) }
+    Column(Modifier.fillMaxSize()) {
+        Cover { Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.tab_more), style = MaterialTheme.typography.titleLarge, color = LocalDaftar.current.onCover) } }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            groups.forEach { g ->
+                item {
+                    Sheet {
+                        g.forEachIndexed { i, it ->
+                            if (i > 0) RowRule()
+                            ListRow(stringResource(it.title), stringResource(it.sub), leading = {
+                                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { Icon(painterResource(it.icon), null, tint = linkColor(), modifier = Modifier.size(28.dp)) }
+                            }, trailing = { Icon(painterResource(R.drawable.ic_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp)) }, onClick = { nav.navigate(it.route) })
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -74,8 +110,8 @@ fun DoctorScreen(onBack: () -> Unit) {
     ScreenScaffold(stringResource(R.string.data_doctor), onBack) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.doctor_intro), style = MaterialTheme.typography.bodyMedium)
-            Button(onClick = { run(false) }, enabled = !running) { Text(stringResource(R.string.doctor_run)) }
-            OutlinedButton(onClick = { run(true) }, enabled = !running) { Text(stringResource(R.string.doctor_rebuild)) }
+            MainButton(stringResource(R.string.doctor_run), { run(false) }, enabled = !running)
+            PlainButton(stringResource(R.string.doctor_rebuild), { if (!running) run(true) }, Modifier.fillMaxWidth())
             if (running) CircularProgressIndicator()
             report?.let { r ->
                 SectionCard(title = stringResource(if (r.healthy) R.string.doctor_ok else R.string.doctor_issues)) {
