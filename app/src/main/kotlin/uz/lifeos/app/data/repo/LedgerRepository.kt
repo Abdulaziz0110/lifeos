@@ -64,6 +64,28 @@ class LedgerRepository(
     fun observeCategoryIncome(from: LocalDate, to: LocalDate) =
         dao.observeCategoryTotals(TxType.INCOME_TYPES, from.toString(), to.toString())
 
+    fun observeDailyExpense(from: LocalDate, to: LocalDate) = dao.observeDailyExpense(from.toString(), to.toString())
+
+    fun observeCategoryUse() = dao.observeCategoryUse(clock.today().minusDays(90).toString())
+
+    suspend fun category(id: Long): CategoryEntity? = dao.category(id)
+
+    suspend fun addCategory(name: String, kind: CategoryKind, colorHex: String): Long {
+        val clean = name.trim()
+        if (clean.isEmpty()) throw AppError.Validation("name_empty")
+        dao.allCategories().firstOrNull { it.kind == kind.name && it.name.equals(clean, ignoreCase = true) }?.let {
+            if (it.archived) dao.updateCategory(it.copy(archived = false))
+            return it.id
+        }
+        return dao.insertCategory(CategoryEntity(uuid = Ids.uuid(), name = clean, kind = kind.name, colorHex = colorHex, sortOrder = 500))
+    }
+
+    suspend fun updateCategory(id: Long, name: String, archived: Boolean) {
+        val c = dao.category(id) ?: throw AppError.NotFound("category")
+        if (name.isBlank()) throw AppError.Validation("name_empty")
+        dao.updateCategory(c.copy(name = name.trim(), archived = archived))
+    }
+
     suspend fun expenseTotals(from: LocalDate, to: LocalDate): List<CurrencyTotal> =
         dao.totals(TxType.EXPENSE_TYPES, from.toString(), to.toString()).map { it.copy(total = -it.total) }
 
@@ -178,6 +200,34 @@ class LedgerRepository(
         return id
     }
 
+    /** Yozuvni tahrirlash: eskisi bekor qilinadi, o'rniga yangisi yoziladi (bitta DB tranzaksiyada). */
+    suspend fun replace(txId: Long, type: TxType, accountId: Long, amountMinor: Long, categoryId: Long?, date: LocalDate, note: String): Long {
+        val id = db.withTransaction {
+            val old = dao.tx(txId) ?: throw AppError.NotFound("tx")
+            if (old.type !in EDITABLE) throw AppError.Conflict("tx_edit")
+            void(txId, "edited")
+            val newId = record(type, accountId, amountMinor, categoryId, date, note)
+            // Shu kunning o'zida o'zgartirilsa, ro'yxatdagi o'rni saqlansin
+            if (old.localDate == date.toString()) dao.tx(newId)?.let { dao.updateTx(it.copy(atMs = old.atMs)) }
+            newId
+        }
+        events.publish(DomainEvent.TransactionsChanged)
+        return id
+    }
+
+    /**
+     * Cho'ntakdagi haqiqiy pulni kiritish. Kam chiqsa va [lossIsExpense] bo'lsa, farq sarf bo'lib yoziladi
+     * (yozish esdan chiqqan sarf), aks holda faqat balans to'g'rilanadi.
+     */
+    suspend fun setActual(accountId: Long, actualMinor: Long, lossIsExpense: Boolean, note: String): Long? {
+        val diff = actualMinor - dao.balanceOf(accountId)
+        return when {
+            diff == 0L -> null
+            diff < 0 && lossIsExpense -> record(TxType.EXPENSE, accountId, -diff, null, note = note)
+            else -> reconcile(accountId, actualMinor, note)
+        }
+    }
+
     /** Haqiqiy balans bilan solishtirish: farq ADJUSTMENT sifatida (sabab majburiy). @see F06 */
     suspend fun reconcile(accountId: Long, actualMinor: Long, reason: String): Long? {
         if (reason.isBlank()) throw AppError.Validation("reason_required")
@@ -266,6 +316,10 @@ class LedgerRepository(
     suspend fun looksDuplicate(accountId: Long, signedAmountMinor: Long): Boolean {
         val now = clock.nowMs()
         return dao.similarCount(accountId, signedAmountMinor, now - 120_000, now + 1) > 0
+    }
+
+    companion object {
+        val EDITABLE = setOf(TxType.EXPENSE.name, TxType.INCOME.name, TxType.REFUND.name)
     }
 
     private suspend fun requireAccount(id: Long): AccountEntity {

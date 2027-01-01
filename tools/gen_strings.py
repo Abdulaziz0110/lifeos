@@ -7,7 +7,7 @@ from strings_source import S
 
 def esc(t):
     t = t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    t = t.replace("\\", "\\\\").replace("'", "\\'").replace('"', '\\"')
+    t = t.replace("\\", "\\\\").replace("'", "\\'").replace('"', '\\"').replace("\n", "\\n")
     if t.startswith("@") or t.startswith("?"):
         t = "\\" + t
     return t

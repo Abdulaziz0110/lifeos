@@ -1,5 +1,10 @@
 package uz.lifeos.app.feature.money
 
+import uz.lifeos.app.feature.home.Sheet
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.res.painterResource
+import uz.lifeos.app.core.ui.CoverAction
+import uz.lifeos.app.feature.spend.txTypeLabel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -96,22 +101,21 @@ fun PresetsScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     var adding by rememberSaveable { mutableStateOf(false) }
 
-    ScreenScaffold(title = stringResource(R.string.presets), onBack = onBack, actions = {
-        TextButton(onClick = { adding = true }) { Text(stringResource(R.string.add)) }
-    }) { padding ->
+    ScreenScaffold(title = stringResource(R.string.presets), onBack = onBack, actions = { CoverAction(stringResource(R.string.add)) { adding = true } }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
             item {
                 Text(stringResource(R.string.presets_hint), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
             }
             if (presets.isEmpty()) item { EmptyState(R.string.no_presets, R.string.add) { adding = true } }
-            items(presets, key = { it.id }) { p ->
+            if (presets.isNotEmpty()) item { Sheet { presets.forEachIndexed { i, p ->
+                if (i > 0) uz.lifeos.app.core.ui.RuleLine()
                 ListRow(
                     title = p.name,
                     subtitle = accounts.firstOrNull { it.id == p.accountId }?.name,
                     trailing = {
                         MoneyText(if (p.type == TxType.EXPENSE.name) -p.amountMinor else p.amountMinor, p.currency, colored = true)
-                        IconButton(onClick = { vm.delete(p.id) }) { Icon(Icons.Filled.Delete, stringResource(R.string.delete)) }
+                        IconButton(onClick = { vm.delete(p.id) }) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.delete), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
                     },
                     onClick = {
                         vm.run(p, onError = { e -> snack?.show(err(e)) }) { id ->
@@ -119,7 +123,7 @@ fun PresetsScreen(onBack: () -> Unit) {
                         }
                     },
                 )
-            }
+            } } }
         }
     }
 

@@ -69,6 +69,8 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             c.salary.ensurePeriods()
             c.salary.generateAccruals { c.time.workMinutes(it) }
             notifySalaryIfDue(c)
+            notifyDebtDue(c)
+            c.backup.autoBackup()
             c.db.meta().pruneDiagnostics(System.currentTimeMillis() - 90L * 24 * 3_600_000L)
             c.db.meta().put(AppMetaEntity(Scheduler.META_LAST_DAILY, System.currentTimeMillis().toString()))
             WidgetUpdater.updateAll(applicationContext)
@@ -78,6 +80,16 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             (applicationContext as LifeOsApp).logDiag("daily", e)
             Result.retry()
         }
+    }
+
+    /** Qaytarish kuni kelgan qarzlar: har muddat uchun bir marta. */
+    private suspend fun notifyDebtDue(c: AppContainer) {
+        val today = c.clock.today()
+        val fresh = c.debts.observePersons().first().filter { it.netMinor != 0L && it.due != null && !it.due.isAfter(today) }
+            .filter { c.db.meta().get("notified:debt:${it.personId}:${it.currency}:${it.due}") == null }
+        if (fresh.isEmpty()) return
+        Notifications.showDebtDue(applicationContext, fresh)
+        fresh.forEach { c.db.meta().put(AppMetaEntity("notified:debt:${it.personId}:${it.currency}:${it.due}", "1")) }
     }
 
     /** Maosh kuni kelgan, lekin to'liq olinmagan davr — bildirishnoma (kuniga bir marta). */

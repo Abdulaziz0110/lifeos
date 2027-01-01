@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  LIFE OS manifest (19.3): faqat zarur ruxsatlar. INTERNET YO'Q — hatto kutubxona qo'shsa ham olib tashlanadi.
+  LIFE OS manifest (19.3): faqat zarur ruxsatlar. INTERNET faqat update/Updater.kt uchun: GitHub'dan yangi versiya olinadi, ma'lumot yuborilmaydi.
   allowBackup=false: ma'lumot faqat ilovaning o'z (shifrlanadigan) zaxirasi orqali ko'chadi.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -9,7 +9,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <!-- O'zi yangilanish: GitHub Releases'dan yuklab, ustiga o'rnatadi -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <application
         android:name=".LifeOsApp"
@@ -29,6 +32,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.LifeOS">
             <intent-filter>
@@ -45,11 +49,15 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:launchMode="singleTask"
-            android:windowSoftInputMode="adjustResize|stateVisible"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.LifeOS.Dialog" />
 
         <receiver
             android:name=".work.ActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".update.InstallReceiver"
             android:exported="false" />
 
         <receiver
@@ -74,6 +82,26 @@
         </receiver>
 
         <receiver
+            android:name=".widget.DebtWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_debt_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_debt_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.SpendWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_spend_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_spend_info" />
+        </receiver>
+
+        <receiver
             android:name=".widget.TimerWidgetProvider"
             android:exported="true"
             android:label="@string/widget_timer_name">
@@ -86,7 +114,7 @@
         <service
             android:name=".widget.WorkTileService"
             android:exported="true"
-            android:icon="@drawable/ic_stat_timer"
+            android:icon="@drawable/ic_clock"
             android:label="@string/tile_work"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

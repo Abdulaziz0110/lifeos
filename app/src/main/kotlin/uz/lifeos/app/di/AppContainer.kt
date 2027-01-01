@@ -17,6 +17,7 @@ import uz.lifeos.app.data.repo.SalaryRepository
 import uz.lifeos.app.data.repo.SettingsRepository
 import uz.lifeos.app.data.repo.TimeRepository
 import uz.lifeos.app.domain.Clock
+import uz.lifeos.app.update.Updater
 import uz.lifeos.engine.nlp.CaptureParser
 
 enum class StartupState { CHECKING, READY, DB_NEWER }
@@ -26,9 +27,8 @@ enum class StartupState { CHECKING, READY, DB_NEWER }
  * annotation processing xavfini kamaytirish maqsadida; docs/STATUS.md.)
  * Hamma narsa lazy: Application.onCreate yengil qoladi (26.2).
  */
-class AppContainer(val context: Context) {
+class AppContainer(val context: Context, val clock: Clock = Clock.System) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val clock: Clock = Clock.System
     val events = DomainEvents()
     val startup = MutableStateFlow(StartupState.CHECKING)
     val startupState: StateFlow<StartupState> get() = startup
@@ -43,4 +43,8 @@ class AppContainer(val context: Context) {
     val doctor by lazy { DataDoctor(db, time, clock) }
     val backup by lazy { BackupManager(context, db) }
     val captureParser by lazy { CaptureParser() }
+    val updater by lazy { Updater(context, appScope, settings) { backup } }
+
+    /** Vidjet yoki bildirishnomadan kelgan manzil (ekran ochilgach bir marta ishlatiladi). */
+    val openRoute = MutableStateFlow<String?>(null)
 }

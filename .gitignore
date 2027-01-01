@@ -10,3 +10,6 @@ captures/
 # signing/ da kalit faqat shifrlangan holda turadi (docs/PHONE_BUILD_GUIDE_UZ.md)
 *.jks
 *.p12
+shots/
+smoke/
+__pycache__/

@@ -1,5 +1,12 @@
 package uz.lifeos.app.feature.backup
 
+import uz.lifeos.app.data.backup.DebitumImport
+import uz.lifeos.app.core.ui.linkColor
+import uz.lifeos.app.core.ui.dayText
+import uz.lifeos.app.core.ui.PlainButton
+import uz.lifeos.app.core.ui.MainButton
+import uz.lifeos.app.core.ui.ListRow
+import androidx.compose.material3.LinearProgressIndicator
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,10 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,7 +67,10 @@ fun BackupScreen(onBack: () -> Unit) {
     var validated by remember { mutableStateOf<BackupManager.Validated?>(null) }
     var stats by remember { mutableStateOf<Triple<Int, Int, String?>?>(null) }
 
+    var auto by remember { mutableStateOf<List<java.io.File>>(emptyList()) }
+
     LaunchedEffect(Unit) {
+        auto = withContext(Dispatchers.IO) { c.backup.autoBackups() }.filter { Regex("lifeos-\\d{4}-\\d{2}-\\d{2}\\.lifeosbak").matches(it.name) }
         val l = c.db.ledger()
         stats = Triple(l.txCount(), c.db.time().eventCount(), l.oldestTxDate())
     }
@@ -155,27 +162,53 @@ fun BackupScreen(onBack: () -> Unit) {
         }
     }
 
-    ScreenScaffold(stringResource(R.string.backup), onBack) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val debitumLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            try {
+                val cur = c.settings.current().baseCurrency
+                val r = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)?.use { DebitumImport.read(ctx, it, cur) } ?: throw IllegalStateException("stream") }
+                val n = c.debts.import(r.rows, cur)
+                snack?.show(ctx.getString(R.string.debitum_done, n) + if (r.items > 0) " " + ctx.getString(R.string.debitum_items, r.items) else "")
+            } catch (e: Exception) {
+                msg(R.string.debitum_bad)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    ScreenScaffold(stringResource(R.string.backup), onBack) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            SectionCard(title = stringResource(R.string.debitum_title)) {
+                Text(stringResource(R.string.debitum_text), style = MaterialTheme.typography.bodyLarge)
+                MainButton(stringResource(R.string.debitum_pick), { debitumLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }, Modifier.fillMaxWidth(), R.drawable.ic_upload, enabled = !busy)
+            }
             SectionCard(title = stringResource(R.string.bk_create_title)) {
-                Text(stringResource(R.string.bk_create_text), style = MaterialTheme.typography.bodyMedium)
-                Button(enabled = !busy, onClick = { pwDialog = true }) { Text(stringResource(R.string.bk_create)) }
+                Text(stringResource(R.string.bk_create_text), style = MaterialTheme.typography.bodyLarge)
+                MainButton(stringResource(R.string.bk_create), { pwDialog = true }, Modifier.fillMaxWidth(), R.drawable.ic_save, enabled = !busy)
             }
             SectionCard(title = stringResource(R.string.bk_restore_title)) {
-                Text(stringResource(R.string.bk_restore_text), style = MaterialTheme.typography.bodyMedium)
-                OutlinedButton(enabled = !busy, onClick = { openLauncher.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.bk_restore)) }
+                Text(stringResource(R.string.bk_restore_text), style = MaterialTheme.typography.bodyLarge)
+                PlainButton(stringResource(R.string.bk_restore), { openLauncher.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth())
+                if (auto.isNotEmpty()) Text(stringResource(R.string.auto_backups), style = MaterialTheme.typography.labelLarge)
+                auto.forEach { f ->
+                    val date = java.time.LocalDate.parse(f.name.removePrefix("lifeos-").removeSuffix(".lifeosbak"))
+                    ListRow(dayText(date), trailing = { Text(stringResource(R.string.restore), color = linkColor(), style = MaterialTheme.typography.labelLarge) }, onClick = {
+                        scope.launch { val bytes = withContext(Dispatchers.IO) { f.readBytes() }; restoreBytes = bytes; validateNow(bytes, null) }
+                    })
+                }
             }
             SectionCard(title = stringResource(R.string.export_title)) {
-                Text(stringResource(R.string.export_text), style = MaterialTheme.typography.bodyMedium)
-                OutlinedButton(enabled = !busy, onClick = { csvLauncher.launch("LifeOS-transactions-${stamp()}.csv") }) { Text(stringResource(R.string.export_csv)) }
+                Text(stringResource(R.string.export_text), style = MaterialTheme.typography.bodyLarge)
+                PlainButton(stringResource(R.string.export_csv), { csvLauncher.launch("LifeOS-${stamp()}.csv") }, Modifier.fillMaxWidth())
             }
-            SectionCard(title = stringResource(R.string.my_data)) {
-                stats?.let { (tx, ev, oldest) ->
-                    Text(stringResource(R.string.my_data_text, tx, ev, oldest ?: "—"), style = MaterialTheme.typography.bodyMedium)
-                }
-                Text(stringResource(R.string.my_data_privacy), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            stats?.let { (tx, _, oldest) ->
+                Text(stringResource(R.string.my_data_text, tx, oldest?.let { uz.lifeos.app.core.ui.DateText.exact(ctx, java.time.LocalDate.parse(it)) } ?: "—") + "\n" + stringResource(R.string.my_data_privacy),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (busy) CircularProgressIndicator()
         }
     }
 
@@ -232,7 +265,7 @@ fun BackupScreen(onBack: () -> Unit) {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(stringResource(R.string.bk_info, v.info.appVersionName, SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(Date(v.info.createdAtMs))))
-                    v.info.rowCounts.filter { it.value > 0 }.forEach { (t, n) -> Text("$t: $n", style = MaterialTheme.typography.bodyMedium) }
+                    Text(stringResource(R.string.bk_counts, v.info.rowCounts["transactions"] ?: 0, v.info.rowCounts["people"] ?: 0), style = MaterialTheme.typography.bodyLarge)
                     Text(stringResource(R.string.bk_replace_warning), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
             },

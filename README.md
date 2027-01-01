@@ -1,8 +1,13 @@
-# LIFE OS 2 — shaxsiy moliya va kun boshqaruvi (Android, offline)
+# LIFE OS: cho'ntak va qarz daftari
 
-Kotlin · Jetpack Compose (Material 3) · Room · Glance widget · WorkManager · AlarmManager. Internet ruxsati yo'q.
+Android ilova: cho'ntagimdagi pul, haqqim, qarzim va pul qayerga ketgani. Ma'lumot faqat telefonda turadi,
+internet faqat yangi versiyani olish uchun ishlatiladi.
 
-- `core/engine` — sof Kotlin biznes mantiq (testlar bilan)
-- `app` — UI, ma'lumotlar bazasi, widgetlar, bildirishnomalar
-- `tools/strings_uz.py` → `tools/gen_strings.py` → `app/src/main/res/values/strings.xml`
-- Hujjatlar: `docs/FEATURES_UZ.md`, `docs/STATUS.md`, `docs/PHONE_BUILD_GUIDE_UZ.md`
+**O'rnatish:** https://github.com/Abdulaziz0110/lifeos/releases/latest/download/LifeOS.apk (Android 9+). Keyin o'zi yangilanadi.
+
+- `core/engine`: sof hisob-kitob (pul, qarz, maosh, vaqt), testlari bilan
+- `app`: ekranlar, baza (Room v2), vidjetlar, yangilovchi
+- `tools`: matnlar (`strings_source.py` -> `gen_strings.py`), ikonkalar, shriftlar, emulyator sinovi (`smoke.py`)
+- `docs/STATUS.md`: nima tekshirilgan, nima tekshirilmagan
+
+Shriftlar: Commissioner, Bitter (OFL). Ikonkalar: Phosphor Icons (MIT).

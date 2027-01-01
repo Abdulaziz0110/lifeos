@@ -5,6 +5,8 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import java.io.File
 
 @Database(
@@ -30,7 +32,7 @@ abstract class LifeOsDatabase : RoomDatabase() {
     abstract fun plan(): PlanDao
 
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
         const val NAME = "lifeos.db"
 
         /** Barcha jadvallar (backup tartibi: ota jadvallar avval). */
@@ -45,7 +47,15 @@ abstract class LifeOsDatabase : RoomDatabase() {
         )
 
         /** Migratsiyalar ro'yxati — hech qachon fallbackToDestructiveMigration ishlatilmaydi (17.3). */
-        val MIGRATIONS = arrayOf<androidx.room.migration.Migration>()
+        val MIGRATIONS = arrayOf<Migration>(
+            object : Migration(1, 2) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE `debt_events` ADD COLUMN `voided` INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("ALTER TABLE `debt_events` ADD COLUMN `groupId` TEXT")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_debt_events_txId` ON `debt_events` (`txId`)")
+                }
+            },
+        )
 
         fun build(context: Context): LifeOsDatabase =
             Room.databaseBuilder(context, LifeOsDatabase::class.java, NAME)

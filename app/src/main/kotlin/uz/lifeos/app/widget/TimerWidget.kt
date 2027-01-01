@@ -9,7 +9,6 @@ import android.os.SystemClock
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.RemoteViews
-import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,7 +33,7 @@ class TimerWidgetProvider : AppWidgetProvider() {
 
 object WidgetUpdater {
     suspend fun updateAll(context: Context) {
-        QuickWidget().updateAll(context)
+        MoneyWidgets.updateAll(context)
         updateTimer(context)
         TileService.requestListeningState(context, ComponentName(context, WorkTileService::class.java))
     }
@@ -47,7 +46,7 @@ object WidgetUpdater {
         val running = c.time.running()
         val views = RemoteViews(context.packageName, R.layout.widget_timer)
         val openApp = android.app.PendingIntent.getActivity(
-            context, 100, Intent(context, MainActivity::class.java),
+            context, 100, Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, "time"),
             android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
         )
         views.setOnClickPendingIntent(R.id.widget_root, openApp)
@@ -55,6 +54,7 @@ object WidgetUpdater {
             views.setTextViewText(R.id.widget_title, context.getString(R.string.widget_idle))
             views.setChronometer(R.id.widget_chrono, SystemClock.elapsedRealtime(), null, false)
             views.setTextViewText(R.id.widget_button, context.getString(R.string.widget_work_start))
+            views.setInt(R.id.widget_button, "setBackgroundResource", R.drawable.widget_btn_green)
             views.setOnClickPendingIntent(R.id.widget_button, Notifications.action(context, ActionReceiver.ACTION_TOGGLE_WORK, 101))
         } else {
             val now = System.currentTimeMillis()
@@ -64,6 +64,7 @@ object WidgetUpdater {
             views.setTextViewText(R.id.widget_title, if (paused) context.getString(R.string.widget_paused, name) else name)
             views.setChronometer(R.id.widget_chrono, SystemClock.elapsedRealtime() - effective, null, !paused)
             views.setTextViewText(R.id.widget_button, context.getString(R.string.action_stop))
+            views.setInt(R.id.widget_button, "setBackgroundResource", R.drawable.widget_btn_red)
             views.setOnClickPendingIntent(R.id.widget_button, Notifications.action(context, ActionReceiver.ACTION_STOP, 102))
         }
         manager.updateAppWidget(ids, views)

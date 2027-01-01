@@ -64,8 +64,9 @@ class LedgerRepositoryTest {
     fun req_fin_03_debts_not_in_monthly_income_or_expense() = runBlocking {
         env.seed()
         val a = env.ledger.createAccount("A", AccountType.CASH, "UZS", 1_000_000_00, true, null)
-        val debtId = env.debts.create("Valijon", DebtDirection.LENT, 300_000_00, "UZS", a, env.clock.today(), null, "")
-        env.debts.repay(debtId, 100_000_00, a, env.clock.today(), uz.lifeos.app.data.repo.OverpaymentPolicy.REJECT)
+        env.debts.create("Valijon", DebtDirection.LENT, 300_000_00, "UZS", a, env.clock.today(), null, "")
+        val p = env.debts.observePersons().first().single()
+        env.debts.settle(p.personId, DebtDirection.LENT, 100_000_00, "UZS", a, env.clock.today(), "")
         val d = env.clock.today()
         assertTrue(env.ledger.observeIncome(d, d).first().isEmpty())
         assertTrue(env.ledger.observeExpense(d, d).first().isEmpty())

@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_surface">#1C222B</color>
-    <color name="widget_on_surface">#E6EAF0</color>
-    <color name="widget_primary">#5FD0D4</color>
-    <color name="widget_primary_container">#004F52</color>
-    <color name="widget_on_primary_container">#B9F0F2</color>
-    <color name="window_bg">#0E1116</color>
+    <color name="window_bg">#101815</color>
+    <color name="widget_cover">#1B5A4B</color>
+    <color name="widget_cover_deep">#134437</color>
+    <color name="widget_label">#22302B</color>
+    <color name="widget_ink">#E4ECE8</color>
+    <color name="widget_soft">#9FB1A9</color>
+    <color name="widget_rule">#35463F</color>
+    <color name="widget_margin">#D9655C</color>
+    <color name="widget_receivable">#6CCBA8</color>
+    <color name="widget_payable">#FF9489</color>
+    <color name="widget_warning">#EDB759</color>
 </resources>

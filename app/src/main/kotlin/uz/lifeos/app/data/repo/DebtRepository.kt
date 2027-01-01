@@ -3,6 +3,9 @@ package uz.lifeos.app.data.repo
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import uz.lifeos.app.data.db.AccountEntity
+import uz.lifeos.app.data.db.AuditLogEntity
 import uz.lifeos.app.data.db.DebtEntity
 import uz.lifeos.app.data.db.DebtEventEntity
 import uz.lifeos.app.data.db.LifeOsDatabase
@@ -10,35 +13,51 @@ import uz.lifeos.app.data.db.PersonEntity
 import uz.lifeos.app.domain.AppError
 import uz.lifeos.app.domain.Clock
 import uz.lifeos.app.domain.Ids
+import uz.lifeos.app.domain.TxStatus
 import uz.lifeos.app.domain.TxType
 import uz.lifeos.engine.debt.DebtDirection
 import uz.lifeos.engine.debt.DebtEventType
 import uz.lifeos.engine.debt.DebtEventValue
+import uz.lifeos.engine.debt.DebtLine
 import uz.lifeos.engine.debt.DebtMath
-import uz.lifeos.engine.debt.DebtStatus
+import uz.lifeos.engine.debt.PersonLedger
 import java.time.LocalDate
 
-data class DebtSummary(
-    val id: Long,
-    val personId: Long,
-    val personName: String,
+/** Shaxs daftaridagi bitta qator (bitta amal). */
+data class PersonEntry(
+    val eventIds: List<Long>,
+    val type: DebtEventType,
     val direction: DebtDirection,
-    val principalMinor: Long,
-    val outstandingMinor: Long,
-    val currency: String,
-    val createdDate: LocalDate,
-    val dueDate: LocalDate?,
-    val status: DebtStatus,
+    /** Shaxs qoldig'iga ta'siri: + u menga qarzdor bo'ladi, − men qarzdor bo'laman. */
+    val signedMinor: Long,
+    val date: LocalDate,
+    val atMs: Long,
     val note: String,
-    val events: List<DebtEventEntity>,
+    val due: LocalDate?,
+    /** Cho'ntakdagi pulga ta'sir qilganmi. */
+    val touchesMoney: Boolean,
 )
 
-data class PersonBalance(val personId: Long, val name: String, val currency: String, val netMinor: Long)
+/** Debitum uslubi: har odamda (va valyutada) bitta aniq summa. */
+data class PersonDebt(
+    val personId: Long,
+    val name: String,
+    val phone: String?,
+    val currency: String,
+    /** + haqqim, − qarzim. */
+    val netMinor: Long,
+    val due: LocalDate?,
+    val overdue: Boolean,
+    val lastDate: LocalDate,
+    /** Yangisi birinchi. */
+    val entries: List<PersonEntry>,
+)
 
-enum class OverpaymentPolicy { REJECT, CREATE_REVERSE_DEBT }
+/** Debitum zaxirasidan olingan bitta yozuv. [signedMinor] belgisi [PersonEntry] bilan bir xil. */
+data class ImportedDebt(val person: String, val signedMinor: Long, val date: LocalDate, val note: String)
 
 /**
- * Qarzlar: qarz yaratish va to'lov — hisob tranzaksiyasi bilan bitta atomik DB tranzaksiyada (REQ-DEBT-02).
+ * Qarzlar: har bir yozuv hisob tranzaksiyasi bilan bitta atomik DB tranzaksiyada (REQ-DEBT-02).
  * DEBT_* tranzaksiyalar oylik daromad/xarajatga kirmaydi (REQ-DEBT-03).
  */
 class DebtRepository(
@@ -49,36 +68,69 @@ class DebtRepository(
 ) {
     private val dao = db.debts()
 
-    fun observeSummaries(): Flow<List<DebtSummary>> =
+    fun observePeople(): Flow<List<PersonEntity>> = dao.observePeople()
+
+    /** Hamma odamlar (qoldig'i nol bo'lganlari ham). Avval muddati o'tgani, keyin oxirgi yozuv bo'yicha. */
+    fun observePersons(): Flow<List<PersonDebt>> =
         combine(dao.observeDebts(), dao.observeAllEvents(), dao.observePeople()) { debts, evs, people ->
             val today = clock.today()
-            val names = people.associate { it.id to it.name }
             val byDebt = evs.groupBy { it.debtId }
-            debts.map { d -> summarize(d, byDebt[d.id].orEmpty(), names[d.personId] ?: "?", today) }
-                .sortedWith(compareBy<DebtSummary> { it.status == DebtStatus.SETTLED || it.status == DebtStatus.WRITTEN_OFF }
-                    .thenBy { it.status != DebtStatus.OVERDUE }
-                    .thenBy { it.dueDate ?: LocalDate.MAX })
+            val byPerson = people.associateBy { it.id }
+            debts.groupBy { it.personId to it.currency }.mapNotNull { (key, list) ->
+                val person = byPerson[key.first] ?: return@mapNotNull null
+                val entries = entriesOf(list, byDebt)
+                if (entries.isEmpty()) return@mapNotNull null
+                val lines = list.map { line(it, byDebt[it.id].orEmpty()) }
+                val net = PersonLedger.net(lines)
+                val due = PersonLedger.nextDue(lines)
+                PersonDebt(
+                    personId = person.id, name = person.name, phone = person.phone, currency = key.second, netMinor = net,
+                    due = due, overdue = due != null && due.isBefore(today), lastDate = entries.first().date, entries = entries,
+                )
+            }.sortedWith(compareBy<PersonDebt> { it.netMinor == 0L }.thenByDescending { it.overdue }.thenByDescending { it.entries.first().atMs }.thenBy { it.name })
         }
 
-    fun observePeople() = dao.observePeople()
+    fun observePerson(personId: Long): Flow<List<PersonDebt>> = observePersons().map { l -> l.filter { it.personId == personId } }
 
-    /** Shaxs bo'yicha sof balans (valyuta bo'yicha). @see REQ-DEBT-04 */
-    fun personBalances(summaries: List<DebtSummary>): List<PersonBalance> =
-        summaries.groupBy { it.personId to it.currency }.map { (key, list) ->
-            PersonBalance(key.first, list.first().personName, key.second, DebtMath.netForPerson(list.map { it.direction to it.outstandingMinor }))
-        }.filter { it.netMinor != 0L }
+    private fun entriesOf(debts: List<DebtEntity>, byDebt: Map<Long, List<DebtEventEntity>>): List<PersonEntry> {
+        val rows = debts.flatMap { d -> byDebt[d.id].orEmpty().map { d to it } }
+        return rows.groupBy { (_, e) -> e.groupId ?: "e${e.id}" }.values.map { group ->
+            val (debt, first) = group.minBy { it.second.id }
+            PersonEntry(
+                eventIds = group.map { it.second.id },
+                type = DebtEventType.valueOf(first.type),
+                direction = DebtDirection.valueOf(debt.direction),
+                signedMinor = group.sumOf { (d, e) -> PersonLedger.signed(DebtDirection.valueOf(d.direction), DebtEventType.valueOf(e.type), e.amountMinor) },
+                date = LocalDate.parse(first.localDate), atMs = first.atMs, note = first.note.takeUnless { it.startsWith("overpayment:") } ?: "",
+                due = debt.dueLocalDate?.takeIf { first.type == DebtEventType.CREATE.name }?.let(LocalDate::parse),
+                touchesMoney = group.any { it.second.txId != null },
+            )
+        }.sortedWith(compareByDescending<PersonEntry> { it.date }.thenByDescending { it.atMs }.thenByDescending { it.eventIds.max() })
+    }
 
-    private fun summarize(d: DebtEntity, evs: List<DebtEventEntity>, name: String, today: LocalDate): DebtSummary {
-        val values = evs.map { DebtEventValue(DebtEventType.valueOf(it.type), it.amountMinor) }
-        val due = d.dueLocalDate?.let(LocalDate::parse)
-        return DebtSummary(
-            id = d.id, personId = d.personId, personName = name, direction = DebtDirection.valueOf(d.direction),
-            principalMinor = d.principalMinor, outstandingMinor = DebtMath.outstanding(d.principalMinor, values),
-            currency = d.currency, createdDate = LocalDate.parse(d.createdLocalDate), dueDate = due,
-            status = DebtMath.status(d.principalMinor, values, due, today), note = d.note, events = evs,
+    /** Ochilish yozuvi bekor qilingan qarzning asosiy summasi nol hisoblanadi; to'lovlari o'z kuchida qoladi. */
+    private fun line(d: DebtEntity, evs: List<DebtEventEntity>): DebtLine {
+        val opened = if (evs.any { it.type == DebtEventType.CREATE.name }) d.principalMinor else 0L
+        return DebtLine(
+            id = d.id, direction = DebtDirection.valueOf(d.direction), openedMinor = opened,
+            outstandingMinor = DebtMath.outstanding(opened, evs.map { DebtEventValue(DebtEventType.valueOf(it.type), it.amountMinor) }),
+            date = LocalDate.parse(d.createdLocalDate), due = d.dueLocalDate?.let(LocalDate::parse),
         )
     }
 
+    private suspend fun linesOf(personId: Long, currency: String): List<DebtLine> =
+        dao.debtsOf(personId, currency).map { line(it, dao.eventsOf(it.id)) }
+
+    private suspend fun account(id: Long?, currency: String): AccountEntity? {
+        val a = id?.let { db.ledger().account(it) ?: throw AppError.NotFound("account") } ?: return null
+        if (a.archived) throw AppError.Validation("account_archived")
+        if (a.currency != currency) throw AppError.Validation("currency_mismatch")
+        return a
+    }
+
+    private fun changed() { events.publish(DomainEvent.DebtsChanged); events.publish(DomainEvent.TransactionsChanged) }
+
+    /** Yangi qarz: berdim ([DebtDirection.LENT]) yoki oldim. [accountId] null - cho'ntakdagi pulga tegmaydi. Hodisa ID'larini qaytaradi. */
     suspend fun create(
         personName: String,
         direction: DebtDirection,
@@ -88,120 +140,152 @@ class DebtRepository(
         date: LocalDate,
         due: LocalDate?,
         note: String,
-    ): Long {
+    ): List<Long> {
         val name = personName.trim()
         if (name.isEmpty()) throw AppError.Validation("person_required")
         if (amountMinor <= 0) throw AppError.Validation("amount_positive")
-        val now = clock.nowMs()
         val id = db.withTransaction {
-            val account = accountId?.let { db.ledger().account(it) ?: throw AppError.NotFound("account") }
-            if (account != null && account.currency != currency) throw AppError.Validation("currency_mismatch")
-            val personId = dao.personByName(name)?.id ?: dao.insertPerson(PersonEntity(uuid = Ids.uuid(), name = name, createdAtMs = now))
-            val debtId = dao.insertDebt(
-                DebtEntity(
-                    uuid = Ids.uuid(), personId = personId, direction = direction.name, principalMinor = amountMinor,
-                    currency = currency, createdLocalDate = date.toString(), dueLocalDate = due?.toString(),
-                    note = note.trim(), createdAtMs = now,
-                )
-            )
-            val txId = account?.let {
-                val type = if (direction == DebtDirection.LENT) TxType.DEBT_LEND else TxType.DEBT_BORROW
-                val signed = if (direction == DebtDirection.LENT) -amountMinor else amountMinor
-                ledger.insertTx(type, listOf(it.id to signed), null, date, name, null)
+            val acc = account(accountId, currency)
+            val personId = personId(name)
+            val txId = acc?.let {
+                val lent = direction == DebtDirection.LENT
+                ledger.insertTx(if (lent) TxType.DEBT_LEND else TxType.DEBT_BORROW, listOf(it.id to if (lent) -amountMinor else amountMinor), null, date, name, null)
             }
-            dao.insertEvent(
-                DebtEventEntity(uuid = Ids.uuid(), debtId = debtId, type = DebtEventType.CREATE.name, amountMinor = amountMinor,
-                    localDate = date.toString(), txId = txId, note = note.trim(), atMs = now)
-            )
-            debtId
+            insertDebt(personId, direction, amountMinor, currency, date, due, note, txId, null)
         }
-        events.publish(DomainEvent.DebtsChanged); events.publish(DomainEvent.TransactionsChanged)
-        return id
+        changed()
+        return listOf(id)
+    }
+
+    private suspend fun personId(name: String): Long =
+        dao.personByName(name)?.id ?: dao.insertPerson(PersonEntity(uuid = Ids.uuid(), name = name, createdAtMs = clock.nowMs()))
+
+    private suspend fun insertDebt(
+        personId: Long, direction: DebtDirection, amountMinor: Long, currency: String, date: LocalDate, due: LocalDate?, note: String,
+        txId: Long?, groupId: String?,
+    ): Long {
+        val now = clock.nowMs()
+        val debtId = dao.insertDebt(
+            DebtEntity(uuid = Ids.uuid(), personId = personId, direction = direction.name, principalMinor = amountMinor, currency = currency,
+                createdLocalDate = date.toString(), dueLocalDate = due?.toString(), note = note.trim(), createdAtMs = now)
+        )
+        return dao.insertEvent(
+            DebtEventEntity(uuid = Ids.uuid(), debtId = debtId, type = DebtEventType.CREATE.name, amountMinor = amountMinor,
+                localDate = date.toString(), txId = txId, note = note.trim(), atMs = now, groupId = groupId)
+        )
     }
 
     /**
-     * To'lov. Ortiqcha bo'lsa: [OverpaymentPolicy.REJECT] → Conflict;
-     * [OverpaymentPolicy.CREATE_REVERSE_DEBT] → qoldiq yopiladi, ortig'i teskari yo'nalishdagi yangi qarz.
-     * @see REQ-DEBT-05
+     * To'lov: [direction] LENT - u menga qaytardi, BORROWED - men qaytardim. Eski qarzdan boshlab yopiladi,
+     * ortig'i teskari qarz bo'lib qoladi (bitta amal, bitta pul harakati).
      */
-    suspend fun repay(debtId: Long, amountMinor: Long, accountId: Long?, date: LocalDate, policy: OverpaymentPolicy, note: String = "") {
-        val now = clock.nowMs()
+    suspend fun settle(personId: Long, direction: DebtDirection, amountMinor: Long, currency: String, accountId: Long?, date: LocalDate, note: String): List<Long> {
+        if (amountMinor <= 0) throw AppError.Validation("amount_positive")
+        val ids = db.withTransaction {
+            val person = dao.person(personId) ?: throw AppError.NotFound("person")
+            val acc = account(accountId, currency)
+            val lent = direction == DebtDirection.LENT
+            val txId = acc?.let {
+                ledger.insertTx(if (lent) TxType.DEBT_REPAY_IN else TxType.DEBT_REPAY_OUT, listOf(it.id to if (lent) amountMinor else -amountMinor), null, date, person.name, null)
+            }
+            val group = Ids.uuid()
+            val plan = PersonLedger.allocate(linesOf(personId, currency), direction, amountMinor)
+            val out = plan.shares.map { s -> insertShare(s.debtId, DebtEventType.REPAYMENT, s.amountMinor, date, txId, note, group) }.toMutableList()
+            if (plan.excessMinor > 0) {
+                val reverse = if (lent) DebtDirection.BORROWED else DebtDirection.LENT
+                out.add(insertDebt(personId, reverse, plan.excessMinor, currency, date, null, note, txId, group))
+            }
+            out
+        }
+        changed()
+        return ids
+    }
+
+    /** Qolganidan kechish: pul harakati yo'q. */
+    suspend fun forgive(personId: Long, currency: String, note: String): List<Long> {
+        val ids = db.withTransaction {
+            val lines = linesOf(personId, currency)
+            val net = PersonLedger.net(lines)
+            if (net == 0L) return@withTransaction emptyList()
+            val group = Ids.uuid()
+            PersonLedger.allocate(lines, if (net > 0) DebtDirection.LENT else DebtDirection.BORROWED, Math.abs(net)).shares
+                .map { s -> insertShare(s.debtId, DebtEventType.FORGIVE, s.amountMinor, clock.today(), null, note, group) }
+        }
+        changed()
+        return ids
+    }
+
+    private suspend fun insertShare(debtId: Long, type: DebtEventType, amount: Long, date: LocalDate, txId: Long?, note: String, group: String): Long =
+        dao.insertEvent(DebtEventEntity(uuid = Ids.uuid(), debtId = debtId, type = type.name, amountMinor = amount, localDate = date.toString(),
+            txId = txId, note = note.trim(), atMs = clock.nowMs(), groupId = group))
+
+    /** Yozuvni o'chirish (yoki [voided] = false bilan qaytarish): pul harakati ham birga bekor bo'ladi. */
+    suspend fun setVoided(eventIds: List<Long>, voided: Boolean) {
         db.withTransaction {
-            val d = dao.debt(debtId) ?: throw AppError.NotFound("debt")
-            val values = dao.eventsOf(debtId).map { DebtEventValue(DebtEventType.valueOf(it.type), it.amountMinor) }
-            val outstanding = DebtMath.outstanding(d.principalMinor, values)
-            var payNow = amountMinor
-            var excess = 0L
-            when (val check = DebtMath.checkRepayment(outstanding, amountMinor)) {
-                DebtMath.RepaymentCheck.NonPositive -> throw AppError.Validation("amount_positive")
-                is DebtMath.RepaymentCheck.Overpayment -> {
-                    if (policy == OverpaymentPolicy.REJECT || outstanding <= 0) throw AppError.Conflict("overpayment")
-                    payNow = outstanding; excess = check.excessMinor
-                }
-                DebtMath.RepaymentCheck.Ok -> Unit
+            val evs = dao.eventsByIds(eventIds)
+            if (evs.isEmpty()) throw AppError.NotFound("debt")
+            dao.setVoided(eventIds, voided)
+            val now = clock.nowMs()
+            evs.mapNotNull { it.txId }.distinct().forEach { txId ->
+                val t = db.ledger().tx(txId) ?: return@forEach
+                db.ledger().updateTx(t.copy(status = if (voided) TxStatus.VOIDED.name else TxStatus.POSTED.name,
+                    voidedAtMs = if (voided) now else null, voidReason = if (voided) "debt" else null, revision = t.revision + 1, updatedAtMs = now))
             }
-            val account = accountId?.let { db.ledger().account(it) ?: throw AppError.NotFound("account") }
-            if (account != null && account.currency != d.currency) throw AppError.Validation("currency_mismatch")
-            val lent = d.direction == DebtDirection.LENT.name
-            val personName = dao.person(d.personId)?.name ?: ""
-            val txId = account?.let {
-                val type = if (lent) TxType.DEBT_REPAY_IN else TxType.DEBT_REPAY_OUT
-                ledger.insertTx(type, listOf(it.id to if (lent) amountMinor else -amountMinor), null, date, personName, null)
-            }
-            dao.insertEvent(
-                DebtEventEntity(uuid = Ids.uuid(), debtId = debtId, type = DebtEventType.REPAYMENT.name, amountMinor = payNow,
-                    localDate = date.toString(), txId = txId, note = note.trim(), atMs = now)
-            )
-            if (excess > 0) {
-                val reverseId = dao.insertDebt(
-                    DebtEntity(
-                        uuid = Ids.uuid(), personId = d.personId,
-                        direction = if (lent) DebtDirection.BORROWED.name else DebtDirection.LENT.name,
-                        principalMinor = excess, currency = d.currency, createdLocalDate = date.toString(),
-                        note = "overpayment:${d.uuid}", createdAtMs = now,
-                    )
+            evs.forEach { db.meta().audit(AuditLogEntity(entityType = "debt_event", entityId = it.id, action = if (voided) "VOID" else "UNVOID", atMs = now)) }
+        }
+        changed()
+    }
+
+    /** Qaytarish muddati: qoldig'i bor hamma qarzlariga qo'yiladi. */
+    suspend fun setDue(personId: Long, currency: String, due: LocalDate?) {
+        db.withTransaction {
+            val net = PersonLedger.net(linesOf(personId, currency))
+            val dir = if (net >= 0) DebtDirection.LENT.name else DebtDirection.BORROWED.name
+            dao.debtsOf(personId, currency).filter { it.direction == dir }.forEach { dao.updateDebt(it.copy(dueLocalDate = due?.toString())) }
+        }
+        events.publish(DomainEvent.DebtsChanged)
+    }
+
+    suspend fun updatePerson(personId: Long, name: String, phone: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) throw AppError.Validation("person_required")
+        val p = dao.person(personId) ?: throw AppError.NotFound("person")
+        dao.personByName(clean)?.let { if (it.id != personId) throw AppError.Conflict("person_exists") }
+        dao.updatePerson(p.copy(name = clean, phone = phone.trim().ifEmpty { null }))
+        events.publish(DomainEvent.DebtsChanged)
+    }
+
+    suspend fun personOfTx(txId: Long): Long? = dao.personOfTx(txId)
+
+    /**
+     * Debitum'dan ko'chirish. Cho'ntakdagi pulga tegmaydi. Bir faylni ikki marta tanlansa ham
+     * takror yozilmaydi: barqaror kalit (uuid) bo'yicha borlari tashlab ketiladi. Yangi yozuvlar sonini qaytaradi.
+     */
+    suspend fun import(rows: List<ImportedDebt>, currency: String): Int {
+        val n = db.withTransaction {
+            val known = dao.debts().mapTo(HashSet()) { it.uuid }
+            val seen = HashMap<String, Int>()
+            var added = 0
+            for (r in rows) {
+                if (r.signedMinor == 0L || r.person.isBlank()) continue
+                val base = "${r.person.trim().lowercase()}|${r.signedMinor}|${r.date}|${r.note.trim()}"
+                val nth = (seen[base] ?: 0) + 1
+                seen[base] = nth
+                val uuid = "debitum-" + java.util.UUID.nameUUIDFromBytes("$base|$nth".toByteArray())
+                if (uuid in known) continue
+                val now = clock.nowMs() + added
+                val debtId = dao.insertDebt(
+                    DebtEntity(uuid = uuid, personId = personId(r.person.trim()),
+                        direction = if (r.signedMinor > 0) DebtDirection.LENT.name else DebtDirection.BORROWED.name,
+                        principalMinor = Math.abs(r.signedMinor), currency = currency, createdLocalDate = r.date.toString(), note = r.note.trim(), createdAtMs = now)
                 )
-                dao.insertEvent(
-                    DebtEventEntity(uuid = Ids.uuid(), debtId = reverseId, type = DebtEventType.CREATE.name, amountMinor = excess,
-                        localDate = date.toString(), txId = null, note = "", atMs = now)
-                )
+                dao.insertEvent(DebtEventEntity(uuid = "$uuid-e", debtId = debtId, type = DebtEventType.CREATE.name, amountMinor = Math.abs(r.signedMinor),
+                    localDate = r.date.toString(), note = r.note.trim(), atMs = now))
+                added++
             }
+            added
         }
-        events.publish(DomainEvent.DebtsChanged); events.publish(DomainEvent.TransactionsChanged)
-    }
-
-    /** Kechirish / hisobdan chiqarish — pul harakati yo'q. */
-    suspend fun forgive(debtId: Long, note: String) {
-        db.withTransaction {
-            val d = dao.debt(debtId) ?: throw AppError.NotFound("debt")
-            val values = dao.eventsOf(debtId).map { DebtEventValue(DebtEventType.valueOf(it.type), it.amountMinor) }
-            val outstanding = DebtMath.outstanding(d.principalMinor, values)
-            if (outstanding <= 0) return@withTransaction
-            dao.insertEvent(
-                DebtEventEntity(uuid = Ids.uuid(), debtId = debtId, type = DebtEventType.FORGIVE.name, amountMinor = outstanding,
-                    localDate = clock.today().toString(), txId = null, note = note.trim(), atMs = clock.nowMs())
-            )
-        }
-        events.publish(DomainEvent.DebtsChanged)
-    }
-
-    /** Qoldiqni tuzatish (± summa, sabab bilan). */
-    suspend fun adjust(debtId: Long, signedMinor: Long, note: String) {
-        if (signedMinor == 0L) throw AppError.Validation("amount_positive")
-        if (note.isBlank()) throw AppError.Validation("reason_required")
-        db.withTransaction {
-            dao.debt(debtId) ?: throw AppError.NotFound("debt")
-            dao.insertEvent(
-                DebtEventEntity(uuid = Ids.uuid(), debtId = debtId, type = DebtEventType.ADJUST.name, amountMinor = signedMinor,
-                    localDate = clock.today().toString(), txId = null, note = note.trim(), atMs = clock.nowMs())
-            )
-        }
-        events.publish(DomainEvent.DebtsChanged)
-    }
-
-    suspend fun setDue(debtId: Long, due: LocalDate?) {
-        val d = dao.debt(debtId) ?: throw AppError.NotFound("debt")
-        dao.updateDebt(d.copy(dueLocalDate = due?.toString()))
-        events.publish(DomainEvent.DebtsChanged)
+        changed()
+        return n
     }
 }

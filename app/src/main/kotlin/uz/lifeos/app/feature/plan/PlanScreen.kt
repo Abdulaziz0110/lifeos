@@ -1,5 +1,7 @@
 package uz.lifeos.app.feature.plan
 
+import uz.lifeos.app.core.ui.MainButton
+import uz.lifeos.app.core.ui.PickChip
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,14 +18,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,6 +50,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import uz.lifeos.app.R
+import uz.lifeos.app.core.ui.ScreenScaffold
+import uz.lifeos.app.core.ui.SegmentBar
 import uz.lifeos.app.core.ui.EmptyState
 import uz.lifeos.app.core.ui.LocalSnack
 import uz.lifeos.app.core.ui.SectionCard
@@ -79,16 +80,16 @@ class PlanVm(private val c: AppContainer) : ViewModel() {
 
 /** Reja: vazifalar (S31) va odatlar (S38). */
 @Composable
-fun PlanScreen() {
+fun PlanScreen(onBack: () -> Unit) {
     val c = LocalContainer.current
     val vm: PlanVm = viewModel { PlanVm(c) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = tab) {
-            Tab(tab == 0, { tab = 0 }, text = { Text(stringResource(R.string.tasks)) })
-            Tab(tab == 1, { tab = 1 }, text = { Text(stringResource(R.string.habits)) })
+    val ctx = LocalContext.current
+    ScreenScaffold(stringResource(R.string.tab_plan), onBack) {
+        Column(Modifier.fillMaxSize()) {
+            SegmentBar(listOf(0, 1), tab, { ctx.getString(if (it == 0) R.string.tasks else R.string.habits) }, { tab = it }, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp))
+            if (tab == 0) TasksTab(vm) else HabitsTab(vm)
         }
-        if (tab == 0) TasksTab(vm) else HabitsTab(vm)
     }
 }
 
@@ -114,15 +115,15 @@ private fun TasksTab(vm: PlanVm) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.new_task)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(dueChoice == 0, { dueChoice = 0 }, label = { Text(stringResource(R.string.today)) })
-                    FilterChip(dueChoice == 1, { dueChoice = 1 }, label = { Text(stringResource(R.string.tomorrow)) })
-                    FilterChip(dueChoice == 2, { dueChoice = 2 }, label = { Text(stringResource(R.string.no_date)) })
-                    FilledTonalButton(enabled = title.isNotBlank(), onClick = {
-                        val due = when (dueChoice) { 0 -> today; 1 -> today.plusDays(1); else -> null }
-                        vm.add(title, due) { e -> snack?.show(err(e)) }
-                        title = ""
-                    }) { Text(stringResource(R.string.add)) }
+                    PickChip(stringResource(R.string.today), dueChoice == 0, { dueChoice = 0 })
+                    PickChip(stringResource(R.string.tomorrow), dueChoice == 1, { dueChoice = 1 })
+                    PickChip(stringResource(R.string.no_date), dueChoice == 2, { dueChoice = 2 })
                 }
+                MainButton(stringResource(R.string.add), {
+                    val due = when (dueChoice) { 0 -> today; 1 -> today.plusDays(1); else -> null }
+                    vm.add(title, due) { e -> snack?.show(err(e)) }
+                    title = ""
+                }, Modifier.fillMaxWidth(), R.drawable.ic_plus, enabled = title.isNotBlank())
             }
         }
         if (tasks.isEmpty()) item { EmptyState(R.string.no_tasks) }
@@ -147,7 +148,7 @@ private fun TaskRow(t: TaskEntity, onToggle: (Boolean) -> Unit, onPostpone: () -
         Checkbox(checked = t.status == "DONE", onCheckedChange = onToggle)
         Column(Modifier.weight(1f)) {
             Text(t.title, style = MaterialTheme.typography.bodyLarge, textDecoration = if (t.status == "DONE") TextDecoration.LineThrough else null)
-            val sub = listOfNotNull(t.dueLocalDate, t.dueTime).joinToString(" ")
+            val sub = listOfNotNull(t.dueLocalDate?.let { uz.lifeos.app.core.ui.DateText.day(LocalContext.current, it) }, t.dueTime).joinToString(" ")
             if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more_actions)) }

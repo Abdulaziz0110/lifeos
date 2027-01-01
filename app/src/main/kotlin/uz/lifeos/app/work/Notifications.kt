@@ -14,6 +14,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import uz.lifeos.app.MainActivity
 import uz.lifeos.app.R
+import uz.lifeos.app.data.repo.PersonDebt
+import uz.lifeos.app.feature.root.Routes
 import uz.lifeos.app.data.repo.TimeRepository
 import uz.lifeos.app.di.AppContainer
 import uz.lifeos.engine.money.MoneyFormat
@@ -76,7 +78,7 @@ object Notifications {
         val paused = TimeRepository.pausedSince(running) != null
         val effectiveStart = System.currentTimeMillis() - TimeRepository.effectiveMs(running, System.currentTimeMillis())
         val b = NotificationCompat.Builder(context, CH_ACTIVITY)
-            .setSmallIcon(R.drawable.ic_stat_timer)
+            .setSmallIcon(R.drawable.ic_clock)
             .setContentTitle(activity?.name ?: context.getString(R.string.time_activity))
             .setContentText(context.getString(if (paused) R.string.time_paused else R.string.time_running))
             .setOngoing(true)
@@ -106,7 +108,7 @@ object Notifications {
         val running = c.time.running() ?: return
         val activity = c.time.activity(running.activityId)
         val b = NotificationCompat.Builder(context, CH_REMINDERS)
-            .setSmallIcon(R.drawable.ic_stat_timer)
+            .setSmallIcon(R.drawable.ic_clock)
             .setContentTitle(context.getString(R.string.forgot_title, activity?.name ?: ""))
             .setContentText(context.getString(R.string.forgot_text, formatDuration(TimeRepository.effectiveMs(running, System.currentTimeMillis()))))
             .setAutoCancel(true)
@@ -122,13 +124,13 @@ object Notifications {
     fun showSalaryDue(context: Context, periodId: Long, employer: String, amountMinor: Long, currency: String, canConfirm: Boolean) {
         if (!canPost(context)) return
         val b = NotificationCompat.Builder(context, CH_REMINDERS)
-            .setSmallIcon(R.drawable.ic_stat_money)
+            .setSmallIcon(R.drawable.ic_wallet)
             .setContentTitle(context.getString(R.string.salary_due_title))
             .setContentText(context.getString(R.string.salary_due_text, employer, MoneyFormat.format(amountMinor, currency, null)))
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(
-                NotificationCompat.Builder(context, CH_REMINDERS).setSmallIcon(R.drawable.ic_stat_money)
+                NotificationCompat.Builder(context, CH_REMINDERS).setSmallIcon(R.drawable.ic_wallet)
                     .setContentTitle(context.getString(R.string.salary_due_title)).build()
             )
             .setContentIntent(openApp(context, 3))
@@ -139,6 +141,32 @@ object Notifications {
         try { NotificationManagerCompat.from(context).notify(ID_SALARY, b.build()) } catch (e: SecurityException) { }
     }
 
+    const val ID_DEBT = 1005
+
+    /** Qaytarish kuni kelgan qarz. Qulf ekranida ism va summa ko'rinmaydi. */
+    @SuppressLint("MissingPermission") // canPost() oldindan tekshiradi
+    fun showDebtDue(context: Context, list: List<PersonDebt>) {
+        if (!canPost(context) || list.isEmpty()) return
+        val p = list.first()
+        val title = when {
+            list.size > 1 -> context.getString(R.string.debt_due_many, list.size)
+            p.netMinor > 0 -> context.getString(R.string.debt_due_me, p.name)
+            else -> context.getString(R.string.debt_due_i, p.name)
+        }
+        val text = list.joinToString(", ") { it.name + " " + MoneyFormat.format(Math.abs(it.netMinor), it.currency, null) }
+        val open = PendingIntent.getActivity(
+            context, 4,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(MainActivity.EXTRA_ROUTE, if (list.size == 1) Routes.person(p.personId) else Routes.debts("")),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val b = NotificationCompat.Builder(context, CH_REMINDERS).setSmallIcon(R.drawable.ic_debt).setContentTitle(title).setContentText(text)
+            .setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(NotificationCompat.Builder(context, CH_REMINDERS).setSmallIcon(R.drawable.ic_debt).setContentTitle(context.getString(R.string.debt_due_public)).build())
+            .setContentIntent(open)
+        try { NotificationManagerCompat.from(context).notify(ID_DEBT, b.build()) } catch (e: SecurityException) { }
+    }
+
     const val ID_UNDO = 1004
 
     /** Widget preseti yozildi — 10 soniyalik "Bekor qilish" (F19). */
@@ -146,7 +174,7 @@ object Notifications {
     fun showRecordedWithUndo(context: Context, txId: Long, label: String) {
         if (!canPost(context)) return
         val b = NotificationCompat.Builder(context, CH_REMINDERS)
-            .setSmallIcon(R.drawable.ic_stat_money)
+            .setSmallIcon(R.drawable.ic_wallet)
             .setContentTitle(context.getString(R.string.recorded_title, label))
             .setAutoCancel(true)
             .setSilent(true)

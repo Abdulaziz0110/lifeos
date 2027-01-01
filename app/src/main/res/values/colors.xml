@@ -1,12 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand_primary">#0F6B6E</color>
-    <color name="launcher_bg">#0F6B6E</color>
-    <color name="launcher_fg">#FFFFFF</color>
-    <color name="widget_surface">#EAEDF1</color>
-    <color name="widget_on_surface">#14181F</color>
-    <color name="widget_primary">#0F6B6E</color>
-    <color name="widget_primary_container">#CDEFF0</color>
-    <color name="widget_on_primary_container">#00353A</color>
-    <color name="window_bg">#F6F7F9</color>
+    <color name="brand_primary">#17594A</color>
+    <color name="launcher_bg">#17594A</color>
+    <color name="launcher_margin">#D9493F</color>
+    <color name="window_bg">#F1F5F3</color>
+    <color name="widget_cover">#17594A</color>
+    <color name="widget_cover_deep">#0F4438</color>
+    <color name="widget_on_cover">#FFFFFF</color>
+    <color name="widget_on_cover_soft">#BFD9CF</color>
+    <color name="widget_label">#FFFFFF</color>
+    <color name="widget_ink">#15211D</color>
+    <color name="widget_soft">#50625B</color>
+    <color name="widget_rule">#D5E1DB</color>
+    <color name="widget_margin">#D9493F</color>
+    <color name="widget_receivable">#0F7355</color>
+    <color name="widget_payable">#BF3027</color>
+    <color name="widget_red">#BF3027</color>
+    <color name="widget_green">#287A64</color>
+    <color name="widget_blue">#24529E</color>
+    <color name="widget_warning">#8A5600</color>
 </resources>

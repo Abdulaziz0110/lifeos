@@ -110,6 +110,9 @@ interface DebtDao {
     @Insert
     suspend fun insertPerson(p: PersonEntity): Long
 
+    @Update
+    suspend fun updatePerson(p: PersonEntity)
+
     @Query("SELECT * FROM debts ORDER BY createdLocalDate DESC, id DESC")
     fun observeDebts(): Flow<List<DebtEntity>>
 
@@ -119,8 +122,11 @@ interface DebtDao {
     @Query("SELECT * FROM debts WHERE id = :id")
     suspend fun debt(id: Long): DebtEntity?
 
-    @Query("SELECT * FROM debts WHERE id = :id")
-    fun observeDebt(id: Long): Flow<DebtEntity?>
+    @Query("SELECT * FROM debts WHERE personId = :personId AND currency = :currency ORDER BY createdLocalDate, id")
+    suspend fun debtsOf(personId: Long, currency: String): List<DebtEntity>
+
+    @Query("SELECT d.personId FROM debts d JOIN debt_events e ON e.debtId = d.id WHERE e.txId = :txId LIMIT 1")
+    suspend fun personOfTx(txId: Long): Long?
 
     @Insert
     suspend fun insertDebt(d: DebtEntity): Long
@@ -128,14 +134,20 @@ interface DebtDao {
     @Update
     suspend fun updateDebt(d: DebtEntity)
 
-    @Query("SELECT * FROM debt_events ORDER BY localDate, atMs, id")
+    @Query("SELECT * FROM debt_events WHERE voided = 0 ORDER BY localDate, atMs, id")
     fun observeAllEvents(): Flow<List<DebtEventEntity>>
 
-    @Query("SELECT * FROM debt_events WHERE debtId = :debtId ORDER BY localDate, atMs, id")
+    @Query("SELECT * FROM debt_events WHERE debtId = :debtId AND voided = 0 ORDER BY localDate, atMs, id")
     suspend fun eventsOf(debtId: Long): List<DebtEventEntity>
 
     @Insert
     suspend fun insertEvent(e: DebtEventEntity): Long
+
+    @Query("SELECT * FROM debt_events WHERE id IN (:ids)")
+    suspend fun eventsByIds(ids: List<Long>): List<DebtEventEntity>
+
+    @Query("UPDATE debt_events SET voided = :voided WHERE id IN (:ids)")
+    suspend fun setVoided(ids: List<Long>, voided: Boolean)
 }
 
 @Dao

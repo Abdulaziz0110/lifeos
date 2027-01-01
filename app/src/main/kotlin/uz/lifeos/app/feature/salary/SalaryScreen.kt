@@ -1,5 +1,8 @@
 package uz.lifeos.app.feature.salary
 
+import uz.lifeos.app.core.ui.CoverAction
+import uz.lifeos.app.core.ui.PlainButton
+import uz.lifeos.app.core.ui.MainButton
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,10 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -128,15 +128,13 @@ fun SalaryScreen(onBack: () -> Unit) {
     var skipFor by remember { mutableStateOf<PeriodView?>(null) }
     var ruleOpen by rememberSaveable { mutableStateOf(false) }
 
-    ScreenScaffold(title = stringResource(R.string.salary), onBack = onBack, actions = {
-        TextButton(onClick = { setupOpen = true }) { Text(stringResource(R.string.add_employer)) }
-    }) { padding ->
+    ScreenScaffold(title = stringResource(R.string.salary), onBack = onBack, actions = { CoverAction(stringResource(R.string.add_employer)) { setupOpen = true } }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (employers.isEmpty()) {
                 item {
                     SectionCard(title = stringResource(R.string.salary_setup_title)) {
                         Text(stringResource(R.string.salary_setup_text), style = MaterialTheme.typography.bodyMedium)
-                        Button(onClick = { setupOpen = true }) { Text(stringResource(R.string.salary_setup_button)) }
+                        MainButton(stringResource(R.string.salary_setup_button), { setupOpen = true }, Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -164,8 +162,8 @@ fun SalaryScreen(onBack: () -> Unit) {
                 item(key = "hist-${emp.id}") { Text(stringResource(R.string.periods_history), style = MaterialTheme.typography.titleMedium) }
                 items(empPeriods, key = { "p-${it.period.id}" }) { pv ->
                     ListRow(
-                        title = pv.period.periodKey + " · " + statusLabel(ctx, pv.summary.status),
-                        subtitle = stringResource(R.string.period_line, pv.period.dueLocalDate),
+                        title = uz.lifeos.app.core.ui.DateText.month(ctx, java.time.YearMonth.parse(pv.period.periodKey)) + " · " + statusLabel(ctx, pv.summary.status),
+                        subtitle = stringResource(R.string.period_line, uz.lifeos.app.core.ui.DateText.day(ctx, pv.period.dueLocalDate)),
                         trailing = {
                             Column(horizontalAlignment = Alignment.End) {
                                 MoneyText(pv.summary.receivedMinor, emp.currency, color = LocalFinanceColors.current.income)
@@ -188,18 +186,18 @@ fun SalaryScreen(onBack: () -> Unit) {
                             MoneyText(confirmed.sumOf { it.amountMinor }, r.currency)
                         }
                         if (confirmed.isNotEmpty()) {
-                            FilledTonalButton(onClick = {
+                            MainButton(stringResource(R.string.allowance_mark_paid), {
                                 val acc = accounts.firstOrNull { it.id == r.accountId && !it.archived } ?: accounts.firstOrNull { it.currency == r.currency && !it.archived }
                                 if (acc == null) snack?.show(ctx.getString(R.string.err_currency_mismatch))
                                 else vm.payout(r.id, acc.id, onError) { ok -> if (ok) snack?.show(ctx.getString(R.string.allowance_paid)) }
-                            }) { Text(stringResource(R.string.allowance_mark_paid)) }
+                            }, Modifier.fillMaxWidth())
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             list.take(14).forEach { a ->
                                 AssistChip(onClick = {
                                     if (a.status == "PENDING" || a.status == "SKIPPED") vm.setAccrual(a, true, onError)
                                     else if (a.status == "CONFIRMED") vm.setAccrual(a, false, onError)
-                                }, label = { Text(a.localDate.substring(5) + " " + accrualMark(a.status)) })
+                                }, label = { Text(uz.lifeos.app.core.ui.DateText.day(ctx, a.localDate) + " " + accrualMark(a.status)) })
                             }
                         }
                     }
@@ -233,17 +231,17 @@ fun SalaryScreen(onBack: () -> Unit) {
 private fun PeriodCard(pv: PeriodView, ctx: Context, onFull: () -> Unit, onPay: () -> Unit, onSkip: () -> Unit) {
     val fin = LocalFinanceColors.current
     val cur = pv.employer.currency
-    Text(pv.period.periodKey + " · " + statusLabel(ctx, pv.summary.status), style = MaterialTheme.typography.labelLarge,
+    Text(uz.lifeos.app.core.ui.DateText.month(ctx, java.time.YearMonth.parse(pv.period.periodKey)) + " · " + statusLabel(ctx, pv.summary.status), style = MaterialTheme.typography.labelLarge,
         color = if (pv.summary.status == PeriodStatus.OVERDUE) fin.warning else MaterialTheme.colorScheme.onSurfaceVariant)
     Row { Text(stringResource(R.string.expected), Modifier.weight(1f)); MoneyText(pv.summary.expectedMinor, cur, color = fin.expected) }
     Row { Text(stringResource(R.string.received), Modifier.weight(1f)); MoneyText(pv.summary.receivedMinor, cur, color = fin.income) }
     Row { Text(stringResource(R.string.outstanding), Modifier.weight(1f)); MoneyText(pv.summary.outstandingMinor, cur) }
     if (pv.summary.bonusMinor > 0) Row { Text(stringResource(R.string.bonus), Modifier.weight(1f)); MoneyText(pv.summary.bonusMinor, cur, color = fin.income) }
-    Text(stringResource(R.string.pay_day_on, pv.period.dueLocalDate), style = MaterialTheme.typography.bodyMedium)
+    Text(stringResource(R.string.pay_day_on, uz.lifeos.app.core.ui.DateText.day(ctx, pv.period.dueLocalDate)), style = MaterialTheme.typography.bodyMedium)
     Text(stringResource(R.string.expected_not_in_balance), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (pv.summary.outstandingMinor > 0 && !pv.period.skipped) Button(onClick = onFull) { Text(stringResource(R.string.salary_yes_full)) }
-        OutlinedButton(onClick = onPay) { Text(stringResource(R.string.add_payment)) }
+        if (pv.summary.outstandingMinor > 0 && !pv.period.skipped) MainButton(stringResource(R.string.salary_yes_full), onFull, Modifier.weight(1f))
+        PlainButton(stringResource(R.string.add_payment), onPay, Modifier.weight(1f))
     }
     TextButton(onClick = onSkip) { Text(stringResource(if (pv.period.skipped) R.string.unskip_period else R.string.skip_period)) }
 }
