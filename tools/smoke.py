@@ -24,10 +24,12 @@ def wait(t, sec=25):
     while time.time() < end:
         seen = texts()
         if any(t in x for x in seen): return seen
+        if "Close app" in seen and not any("LIFE OS" in x for x in seen): tap_node("Wait") # emulyator launcher'i qotsa
         time.sleep(1)
     shot("xato"); raise SystemExit(f"'{t}' chiqmadi. Ekranda: {seen}")
 def tap(t, last=False):
-    wait(t)
+    wait(t); tap_node(t, last)
+def tap_node(t, last=False):
     f = [n for n in nodes() if (n.get("text") or n.get("content-desc") or "") == t]
     if not f: raise SystemExit(f"'{t}' topilmadi")
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", f[-1 if last else 0].get("bounds")))
@@ -44,8 +46,9 @@ def go(route=None, name=None, expect=None):
     crashes()
 
 adb("wait-for-device"); adb("root"); time.sleep(3); adb("wait-for-device")
-sh("setprop persist.sys.locale uz-UZ; settings put global window_animation_scale 0; settings put system screen_off_timeout 1800000", check=False)
+sh("settings put global hide_error_dialogs 1; settings put system screen_off_timeout 1800000", check=False)
 adb("install", "-r", OLD)
+sh(f"cmd locale set-app-locales {P} --user 0 --locales uz")
 sh(f"pm grant {P} android.permission.POST_NOTIFICATIONS", check=False)
 sh(f"am start -W -n {P}/.MainActivity"); time.sleep(8); crashes()
 sh(f"am force-stop {P}")
