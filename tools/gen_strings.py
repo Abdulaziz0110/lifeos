@@ -29,7 +29,8 @@ def main():
     unused = sorted(set(S) - used)
     if missing:
         print("YO'Q KALITLAR:", missing); sys.exit(1)
-    for i, folder in enumerate(["values", "values-ru", "values-en"]):
+    # values-uz alohida kerak: telefon tillari [uz, ru] bo'lsa, Android belgisiz papkani uz deb bilmay, ruschasini tanlab qo'yadi
+    for i, folder in ((0, "values"), (0, "values-uz"), (1, "values-ru"), (2, "values-en")):
         out = ['<?xml version="1.0" encoding="utf-8"?>', "<!-- tools/gen_strings.py tomonidan yaratilgan. Qo'lda tahrirlamang: tools/strings_source.py -->", "<resources>"]
         for k, v in S.items():
             text = v[i]
@@ -38,7 +39,7 @@ def main():
             if not (args[0] == args[1] == args[2]):
                 print("ARGUMENT MOS EMAS:", k); sys.exit(1)
             attrs = ""
-            if k == "app_name" and i > 0:
+            if k == "app_name" and folder != "values":
                 continue
             if k == "app_name":
                 attrs = ' translatable="false"'
